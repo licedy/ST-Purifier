@@ -111,7 +111,7 @@ export function cleanseMessageDataAtIndex(index, options = {}) {
     // The final streamed Program is already a completed stage, including an unchanged result.
     const cleanedText = streamingFrame
         ? streamingFrame.programText
-        : applyScopedReplacements(sourceMes);
+        : applyScopedReplacements(sourceMes, { channel: 'display', hashSeed: `floor-${index}` });
 
     if (typeof msg.mes === 'string') {
         const currentSwipeIndex = Array.isArray(msg.swipes) ? Number(msg.swipe_id) : -1;

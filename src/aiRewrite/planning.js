@@ -1,5 +1,9 @@
 import { defaultAiRewriteSettings } from '../settings/defaults.js';
-import { mergeScopeTagsWithBuiltins } from '../scope/model.js';
+import {
+    collectEnabledProtectedTagRanges,
+    collectExcludePatternRanges,
+    isLegacyUnmigratedCleanseInside,
+} from '../scope/slicer.js';
 import { collectXmlCommentRanges, maskXmlCommentRanges } from './commentProtection.js';
 import { recordAiRewriteDebug } from './debug.js';
 import { collectVariableUpdateRanges } from '../text/variableUpdates.js';
@@ -17,49 +21,8 @@ function normalizePositiveInteger(value, fallback) {
     return Number.isFinite(parsed) ? Math.max(Math.round(parsed), 1) : fallback;
 }
 
-function getEnabledScopeTags(settings) {
-    const scopeTags = mergeScopeTagsWithBuiltins(settings.scopeTags, settings.scopeTagBuiltinDismissed);
-    return scopeTags.filter((tag) => tag?.enabled !== false);
-}
-
-function findNextScopeTagMatch(text, fromIndex, scopeTags) {
-    let nextMatch = null;
-    for (const scopeTag of scopeTags) {
-        const startIndex = text.indexOf(scopeTag.startTag, fromIndex);
-        if (startIndex < 0) continue;
-        if (!nextMatch || startIndex < nextMatch.index || (startIndex === nextMatch.index && scopeTag.startTag.length > nextMatch.scopeTag.startTag.length)) {
-            nextMatch = { index: startIndex, scopeTag };
-        }
-    }
-    return nextMatch;
-}
-
 export function collectScopeRanges(text, settings) {
-    const scopeTags = getEnabledScopeTags(settings);
-    const ranges = [];
-    if (!text || scopeTags.length === 0) return ranges;
-
-    let cursor = 0;
-    while (cursor < text.length) {
-        const nextMatch = findNextScopeTagMatch(text, cursor, scopeTags);
-        if (!nextMatch) break;
-        const { index, scopeTag } = nextMatch;
-        const bodyStart = index + scopeTag.startTag.length;
-        const endIndex = text.indexOf(scopeTag.endTag, bodyStart);
-        if (endIndex < 0) {
-            cursor = bodyStart;
-            continue;
-        }
-        ranges.push({
-            start: index,
-            bodyStart,
-            bodyEnd: endIndex,
-            end: endIndex + scopeTag.endTag.length,
-            startTag: scopeTag.startTag,
-        });
-        cursor = endIndex + scopeTag.endTag.length;
-    }
-    return ranges;
+    return collectEnabledProtectedTagRanges(text, settings, { allowUnclosed: false });
 }
 
 function getContextWindow(text, items, maxContextChars) {
@@ -141,15 +104,23 @@ function buildAnnotatedSource(originalText, items, settings, maxContextChars, ru
     const commentRanges = aiSettings?.protectXmlComments === true ? collectXmlCommentRanges(source) : [];
     const excludedRanges = [...variableRanges, ...commentRanges].sort((a, b) => a.start - b.start);
     const scopeScanText = maskXmlCommentRanges(source, excludedRanges);
-    const scopeRanges = settings.scopeTagMode === 'cleanse-inside' ? [] : collectScopeRanges(scopeScanText, settings);
+    const isLegacyCleanseInside = isLegacyUnmigratedCleanseInside(settings);
+    const scopeRanges = isLegacyCleanseInside ? [] : collectScopeRanges(scopeScanText, settings);
+    const excludePatternRanges = isLegacyCleanseInside
+        ? []
+        : collectExcludePatternRanges(scopeScanText, settings?.scopeExcludePatterns || []).map((range) => ({
+            bodyStart: range.start,
+            bodyEnd: range.end,
+        }));
     const protectedRanges = [
         ...variableRanges.map(range => ({ bodyStart: range.start, bodyEnd: range.end, omit: true })),
         ...scopeRanges,
+        ...excludePatternRanges,
         ...commentRanges.map((range) => ({
             bodyStart: range.start + 4,
             bodyEnd: Math.max(range.start + 4, range.end - 3),
         })),
-    ].sort((a, b) => (a.bodyStart || 0) - (b.bodyStart || 0));
+    ].sort((a, b) => (a.bodyStart || 0) - (b.bodyStart || 0) || (b.bodyEnd || 0) - (a.bodyEnd || 0));
     let rendered = window.start > 0 ? '[前文已省略]\n' : '';
     let cursor = window.start;
 

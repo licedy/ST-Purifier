@@ -29,7 +29,6 @@ import { createDefaultSettings, ensureSettingsShape, maybeCopyLegacySettings, ma
 import { syncComposerButtonScript } from './src/aiRewrite/composerButton.js';
 import { readExtensionManifest } from './src/host/extensionManifest.js';
 import { resolveExtensionIdentity } from './src/host/extensionIdentity.js';
-import { collectInstalledEnabledExtensions, getEnabledExtensionExternalIds } from './src/feedback/payload.js';
 import { bindUpdateStatusEvents, initializeUpdateStatus, loadLocalUpdateVersion } from './src/update/status.js';
 
 const { extension_settings, getContext: getSillyTavernContext } = extensionsModule;
@@ -124,19 +123,6 @@ initAppContext({
         };
     },
     getCoarsePlatform,
-    getInstalledEnabledExtensions: async () => {
-        const externalIds = getEnabledExtensionExternalIds({
-            extensionNames: extensionsModule.extensionNames,
-            extensionTypes: extensionsModule.extensionTypes,
-            disabledExtensions: extension_settings.disabledExtensions,
-            veridisExternalId,
-        });
-        const manifestsByExternalId = Object.fromEntries(await Promise.all(externalIds.map(async (externalId) => [
-            externalId,
-            await readHostExtensionManifest(externalId),
-        ])));
-        return collectInstalledEnabledExtensions({ externalIds, manifestsByExternalId });
-    },
 });
 
 jQuery(() => {
@@ -152,14 +138,14 @@ jQuery(() => {
         if (isBooted) return;
         isBooted = true;
         await waitForTauriTavernReady();
-        logger.info('[屏蔽词净化助手] 启动初始化开始...');
-        if (isTauriTavernHost()) logger.info('[屏蔽词净化助手] 已启用 TauriTavern 兼容层');
-        if (isBaiBaiToolkitInstalled()) logger.info('[屏蔽词净化助手] 已启用柏宝箱兼容层');
-        if (isLoreFrameInstalled()) logger.info('[屏蔽词净化助手] 已启用 LoreFrame 兼容层');
+        logger.info('[净化工坊] 启动初始化开始...');
+        if (isTauriTavernHost()) logger.info('[净化工坊] 已启用 TauriTavern 兼容层');
+        if (isBaiBaiToolkitInstalled()) logger.info('[净化工坊] 已启用柏宝箱兼容层');
+        if (isLoreFrameInstalled()) logger.info('[净化工坊] 已启用 LoreFrame 兼容层');
         await setupUI(extensionsModule.renderExtensionTemplateAsync, templateDirectory);
         const aiRewrite = extension_settings[extensionName].aiRewrite;
         if (needsCustomGlobalPromptMigrationConfirmation(aiRewrite)) {
-            const accepted = await showRiskConfirmModal('【屏蔽词净化助手 AI 改写版】的全局提示词写法已经更新。检测到你当前使用的是自定义提示词，是否应用新版默认全局提示词？');
+            const accepted = await showRiskConfirmModal('【净化工坊】的全局提示词写法已经更新。检测到你当前使用的是自定义提示词，是否应用新版默认全局提示词？');
             resolveCustomGlobalPromptMigration(aiRewrite, accepted);
             saveSettingsDebounced();
         }
@@ -177,7 +163,7 @@ jQuery(() => {
         updateToolbarUI();
         applyCharacterPresetBinding(true);
         performGlobalChatMaintenance();
-        logger.info('[屏蔽词净化助手] 启动初始化完成');
+        logger.info('[净化工坊] 启动初始化完成');
         // The host already checks extension updates. Do not occupy another same-origin
         // connection with a potentially slow Git lookup while chat/memory is loading.
     };

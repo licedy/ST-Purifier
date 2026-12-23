@@ -118,6 +118,16 @@ export function bindEvents() {
     };
     syncSkipUserToggle();
 
+    const syncPromptChannelToggle = () => {
+        const enabled = settings.promptChannelEnabled !== false;
+        $('#blai-prompt-channel-toggle')
+            .attr('aria-pressed', String(enabled))
+            .attr('title', enabled ? '关闭 Prompt 上下文防传染通道' : '开启 Prompt 上下文防传染通道')
+            .find('.blai-switch-state')
+            .text(enabled ? '开启' : '关闭');
+    };
+    syncPromptChannelToggle();
+
     const syncComposerButtonToggle = () => {
         const enabled = settings.showComposerAiRewriteButton === true;
         $('#blai-composer-button-toggle')
@@ -159,6 +169,13 @@ export function bindEvents() {
         settings.skipUserMessages = settings.skipUserMessages !== true;
         saveSettingsDebounced();
         syncSkipUserToggle();
+    });
+
+    $(document).off('click', '#blai-prompt-channel-toggle').on('click', '#blai-prompt-channel-toggle', function(e) {
+        e.preventDefault();
+        settings.promptChannelEnabled = settings.promptChannelEnabled === false;
+        saveSettingsDebounced();
+        syncPromptChannelToggle();
     });
 
     $(document).off('click', '.blai-persona-description-protect-toggle').on('click', '.blai-persona-description-protect-toggle', function(e) {

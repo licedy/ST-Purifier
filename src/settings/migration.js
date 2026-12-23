@@ -10,7 +10,8 @@ import { logger } from '../log.js';
 import { cleanupInvalidPresetBindings } from '../presets/bindings.js';
 import { buildPresetEntry, getCurrentPresetAiRewriteSettings, getPresetAiRewriteSettings, getPresetRules } from '../presets/model.js';
 import { normalizeRuleActivationSafety } from '../rules/model.js';
-import { isCotScopeTagEntry, mergeScopeTagsWithBuiltins, normalizeOptionalXmlTagNameInput, normalizeScopeExcludePatternList, normalizeScopeTagBuiltinDismissedList, normalizeScopeTagCollapsedGroupList, normalizeScopeTagGroupList, normalizeTargetScopeTagList } from '../scope/model.js';
+import { mergeScopeTagsWithBuiltins, migrateLegacyCleanseInsideScopeSettings, normalizeOptionalXmlTagNameInput, normalizeScopeExcludePatternList, normalizeScopeTagBuiltinDismissedList, normalizeScopeTagCollapsedGroupList, normalizeScopeTagGroupList, normalizeTargetScopeTagList } from '../scope/model.js';
+export { migrateLegacyCleanseInsideScopeSettings };
 import { normalizeZhVariantSettings, restoreZhDictionaryPackageFromCache } from '../zh/dictionary.js';
 
 const { extension_settings } = extensionsModule;
@@ -176,56 +177,6 @@ export function maybeCopyLegacySettings() {
     logger.info('[净化工坊] 已复制旧版设置到独立命名空间');
 }
 
-export function migrateLegacyCleanseInsideScopeSettings(settings) {
-    if (!settings || typeof settings !== 'object') return false;
-    settings.targetScopeTags = normalizeTargetScopeTagList(settings.targetScopeTags);
-    settings.scopeExcludePatterns = normalizeScopeExcludePatternList(settings.scopeExcludePatterns);
-
-    if (settings.twoLevelScopeMigrated === true) {
-        settings.scopeTagMode = 'protect';
-        return false;
-    }
-
-    let migrated = false;
-    if (settings.scopeTagMode === 'cleanse-inside') {
-        const mergedTags = mergeScopeTagsWithBuiltins(settings.scopeTags, settings.scopeTagBuiltinDismissed);
-        const migratedTargets = [...settings.targetScopeTags];
-        const remainingProtected = [];
-        for (const tag of mergedTags) {
-            if (tag.enabled !== false && !tag.builtin && !isCotScopeTagEntry(tag)) {
-                migratedTargets.push({
-                    tagName: tag.tagName,
-                    startTag: tag.startTag,
-                    endTag: tag.endTag,
-                    label: tag.label,
-                    enabled: true,
-                });
-                migrated = true;
-                continue;
-            }
-            if (tag.enabled !== false && tag.builtin && !isCotScopeTagEntry(tag)) {
-                migratedTargets.push({
-                    tagName: tag.tagName,
-                    startTag: tag.startTag,
-                    endTag: tag.endTag,
-                    label: tag.label,
-                    enabled: true,
-                });
-                remainingProtected.push({ ...tag, enabled: false });
-                migrated = true;
-                continue;
-            }
-            remainingProtected.push(tag);
-        }
-        settings.targetScopeTags = normalizeTargetScopeTagList(migratedTargets);
-        settings.scopeTags = remainingProtected;
-    }
-
-    settings.scopeTagMode = 'protect';
-    settings.twoLevelScopeMigrated = true;
-    return migrated;
-}
-
 export function ensureSettingsShape() {
     const settings = extension_settings[extensionName];
     if (!settings) return;
@@ -249,6 +200,8 @@ export function ensureSettingsShape() {
     if (!['auto', 'light', 'dark'].includes(settings.themeMode)) settings.themeMode = 'auto';
     if (settings.logLevel === undefined) settings.logLevel = 2;
     if (settings.skipUserMessages === undefined) settings.skipUserMessages = false;
+    if (settings.promptChannelEnabled === undefined) settings.promptChannelEnabled = true;
+    settings.promptChannelEnabled = settings.promptChannelEnabled !== false;
     settings.showComposerAiRewriteButton = settings.showComposerAiRewriteButton === true;
     settings.shujukuAutoProgramRewriteEnabled = normalizeShujukuAutoProgramRewriteEnabled(settings.shujukuAutoProgramRewriteEnabled);
     normalizeZhVariantSettings(settings);

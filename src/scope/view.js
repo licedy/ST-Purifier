@@ -3,7 +3,18 @@ import { extensionName } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
 import { showResponsivePage } from '../ui/shell.js';
 import { safeHtml } from '../ui/html.js';
-import { COT_SCOPE_TAG_DISPLAY_TEXT, DEFAULT_SCOPE_TAG_GROUP_ID, DEFAULT_SCOPE_TAG_GROUP_NAME, isCotScopeTagEntry, mergeScopeTagsWithBuiltins, normalizeScopeTagCollapsedGroupList, normalizeScopeTagGroupList } from './model.js';
+import {
+    COT_SCOPE_TAG_DISPLAY_TEXT,
+    DEFAULT_SCOPE_TAG_GROUP_ID,
+    DEFAULT_SCOPE_TAG_GROUP_NAME,
+    isCotScopeTagEntry,
+    mergeScopeTagsWithBuiltins,
+    normalizeScopeExcludePatternList,
+    normalizeScopeTagCollapsedGroupList,
+    normalizeScopeTagGroupList,
+    normalizeTargetScopeTagList,
+} from './model.js';
+
 function getScopeTagGroupsForSettings(settings = {}) {
     return normalizeScopeTagGroupList(settings?.scopeTagGroups);
 }
@@ -15,6 +26,54 @@ function getScopeTagCollapsedGroupSet(settings = {}, groups = []) {
 function getScopeTagDisplayGroupId(scopeTag, groupIds) {
     const groupId = String(scopeTag?.groupId || DEFAULT_SCOPE_TAG_GROUP_ID).trim() || DEFAULT_SCOPE_TAG_GROUP_ID;
     return groupIds.has(groupId) ? groupId : DEFAULT_SCOPE_TAG_GROUP_ID;
+}
+
+function buildTargetScopeTagRowHtml(targetTag) {
+    const isEnabled = targetTag.enabled !== false;
+    const checkedAttr = isEnabled ? 'checked' : '';
+    const disabledClass = isEnabled ? '' : 'is-disabled';
+    const labelText = String(targetTag.label || '').trim();
+    const rangeText = `${targetTag.startTag} ... ${targetTag.endTag}`;
+    const primaryText = labelText || targetTag.tagName;
+    const itemTitle = `${primaryText} · ${rangeText}`;
+    return `
+        <div class="blai-clean-tag-item ${disabledClass}" data-target-id="${safeHtml(targetTag.id)}">
+            <label class="blai-clean-tag-switch" title="启用或停用该目标正文标签">
+                <input type="checkbox" class="blai-target-tag-toggle-input" data-id="${safeHtml(targetTag.id)}" ${checkedAttr}>
+                <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+            </label>
+            <div class="blai-clean-tag-copy" title="${safeHtml(itemTitle)}">
+                <span class="blai-clean-tag-title">${safeHtml(primaryText)}</span>
+                <code class="blai-clean-tag-code">${safeHtml(rangeText)}</code>
+            </div>
+            <div class="blai-clean-tag-actions">
+                <button type="button" class="blai-clean-tag-action blai-clean-tag-delete blai-target-tag-delete" data-id="${safeHtml(targetTag.id)}" title="删除目标正文标签" aria-label="删除目标正文标签"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button>
+            </div>
+        </div>
+    `;
+}
+
+function buildExcludePatternRowHtml(patternEntry) {
+    const isEnabled = patternEntry.enabled !== false;
+    const checkedAttr = isEnabled ? 'checked' : '';
+    const disabledClass = isEnabled ? '' : 'is-disabled';
+    const labelText = String(patternEntry.label || '').trim() || '自定义美化剥离';
+    const itemTitle = `${labelText} · ${patternEntry.pattern}`;
+    return `
+        <div class="blai-clean-tag-item ${disabledClass}" data-exclude-id="${safeHtml(patternEntry.id)}">
+            <label class="blai-clean-tag-switch" title="启用或停用该美化剥离正则">
+                <input type="checkbox" class="blai-exclude-pattern-toggle-input" data-id="${safeHtml(patternEntry.id)}" ${checkedAttr}>
+                <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+            </label>
+            <div class="blai-clean-tag-copy" title="${safeHtml(itemTitle)}">
+                <span class="blai-clean-tag-title">${safeHtml(labelText)}</span>
+                <code class="blai-clean-tag-code">${safeHtml(patternEntry.pattern)}</code>
+            </div>
+            <div class="blai-clean-tag-actions">
+                <button type="button" class="blai-clean-tag-action blai-clean-tag-delete blai-exclude-pattern-delete" data-id="${safeHtml(patternEntry.id)}" title="删除美化剥离正则" aria-label="删除美化剥离正则"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button>
+            </div>
+        </div>
+    `;
 }
 
 function buildScopeTagChipHtml(scopeTag, editId) {
@@ -46,6 +105,19 @@ function buildScopeTagChipHtml(scopeTag, editId) {
     `;
 }
 
+function buildScopeSummaryText(enabledTargetTags, enabledProtectedCount, enabledExcludeCount) {
+    const level1Text = enabledTargetTags.length > 0
+        ? `仅净化 ${enabledTargetTags.map((tag) => tag.startTag).join('、')} 内部正文`
+        : '未启用目标正文标签，默认净化整条消息';
+    const level2Parts = [];
+    if (enabledProtectedCount > 0) level2Parts.push(`${enabledProtectedCount} 个保护子标签`);
+    if (enabledExcludeCount > 0) level2Parts.push(`${enabledExcludeCount} 条美化正则`);
+    const level2Text = level2Parts.length > 0
+        ? `内部已剥离 ${level2Parts.join('、')}`
+        : '内部暂未启用额外剥离规则';
+    return `当前生效：${level1Text}；${level2Text}。`;
+}
+
 export function renderScopeTagsModal() {
     const $list = $('#blai-scope-tags-list');
     if (!$list.length) return;
@@ -54,6 +126,8 @@ export function renderScopeTagsModal() {
 
     const { extension_settings } = getAppContext();
     const settings = extension_settings?.[extensionName] || {};
+    const targetScopeTags = normalizeTargetScopeTagList(settings.targetScopeTags);
+    const excludePatterns = normalizeScopeExcludePatternList(settings.scopeExcludePatterns);
     const groups = getScopeTagGroupsForSettings(settings);
     const groupIds = new Set(groups.map((group) => group.id));
     const collapsedGroups = getScopeTagCollapsedGroupSet(settings, groups);
@@ -63,8 +137,6 @@ export function renderScopeTagsModal() {
     );
     const editId = String($('#blai-scope-tag-input').data('scope-edit-id') || '');
     const isEditing = editId !== '';
-    const scopeTagMode = settings.scopeTagMode === 'cleanse-inside' ? 'cleanse-inside' : 'protect';
-    const isCleanseInsideMode = scopeTagMode === 'cleanse-inside';
     const displayScopeTags = [];
     let cotDisplayTag = null;
 
@@ -86,6 +158,26 @@ export function renderScopeTagsModal() {
         if (scopeTag.id === editId) cotDisplayTag.id = scopeTag.id;
     });
 
+    const enabledTargetTags = targetScopeTags.filter((tag) => tag.enabled !== false);
+    const enabledProtectedCount = displayScopeTags.filter((tag) => tag.enabled !== false).length;
+    const enabledExcludeCount = excludePatterns.filter((entry) => entry.enabled !== false).length;
+
+    $('#blai-target-scope-tag-count').text(String(targetScopeTags.length));
+    const $targetList = $('#blai-target-scope-tags-list');
+    if ($targetList.length) {
+        $targetList.html(targetScopeTags.length > 0
+            ? targetScopeTags.map((targetTag) => buildTargetScopeTagRowHtml(targetTag)).join('')
+            : '<div class="blai-clean-flat-empty">未配置目标正文标签（默认净化整条消息）。可添加如 context。</div>');
+    }
+
+    $('#blai-exclude-pattern-count').text(String(excludePatterns.length));
+    const $excludeList = $('#blai-exclude-patterns-list');
+    if ($excludeList.length) {
+        $excludeList.html(excludePatterns.length > 0
+            ? excludePatterns.map((entry) => buildExcludePatternRowHtml(entry)).join('')
+            : '<div class="blai-clean-flat-empty">暂未添加美化剥离正则。可在上方输入正则保护状态栏或特殊装饰块。</div>');
+    }
+
     $('#blai-scope-tag-total-count').text(String(displayScopeTags.length));
     $('#blai-scope-group-manage-open')
         .toggleClass('is-active', isGroupManageMode)
@@ -99,17 +191,7 @@ export function renderScopeTagsModal() {
     $('#blai-scope-tag-editor-title').text(isEditing ? '编辑标签' : '新增标签');
     $('#blai-scope-tag-save').text('确认');
     $('#blai-scope-tag-reset').text('取消');
-    $('#blai-scope-mode-protect')
-        .toggleClass('is-active', !isCleanseInsideMode)
-        .attr('aria-pressed', String(!isCleanseInsideMode))
-        .attr('aria-checked', String(!isCleanseInsideMode));
-    $('#blai-scope-mode-cleanse')
-        .toggleClass('is-active', isCleanseInsideMode)
-        .attr('aria-pressed', String(isCleanseInsideMode))
-        .attr('aria-checked', String(isCleanseInsideMode));
-    $('#blai-scope-tags-hint').text(isCleanseInsideMode
-        ? '当前模式下，只会删除或替换列表内标签的内容，标签外内容会被保留。'
-        : '当前模式下，列表内标签的内容将被跳过，只对标签外的内容进行净化。');
+    $('#blai-scope-tags-hint').text(buildScopeSummaryText(enabledTargetTags, enabledProtectedCount, enabledExcludeCount));
 
     const grouped = groups.map((group) => ({ ...group, tags: [] }));
     const groupedMap = new Map(grouped.map((group) => [group.id, group]));
@@ -175,7 +257,7 @@ export function renderScopeTagsModal() {
         `;
     }).join('');
 
-    $list.html(html || `<div class="blai-empty-state">${isCleanseInsideMode ? '当前没有标签，新增并启用后才会净化标签内内容。' : '当前没有标签，新增后即可保护对应标签内容。'}</div>`);
+    $list.html(html || '<div class="blai-empty-state">当前没有保护子标签，新增后即可在正文内部跳过对应标签内容。</div>');
 }
 
 export function openScopeTagsModal() {
@@ -190,6 +272,8 @@ export function closeScopeTagsModal(options = {}) {
         $('#blai-scope-tag-label-input').val('');
         $('#blai-scope-tag-error').removeClass('is-visible').text('');
         $('#blai-scope-tag-input').removeClass('blai-invalid').removeAttr('aria-invalid');
+        $('#blai-exclude-pattern-error').removeClass('is-visible').text('');
+        $('#blai-exclude-pattern-quick-input').removeClass('blai-invalid').removeAttr('aria-invalid');
         $('#blai-scope-tag-editor-modal')
             .removeClass('blai-is-open')
             .attr('aria-hidden', 'true');

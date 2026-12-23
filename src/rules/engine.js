@@ -7,6 +7,10 @@ import { collectMvuStatusPlaceholderRanges } from '../scope/model.js';
 import { resolveTwoLevelScopePlan } from '../scope/slicer.js';
 import { buildChineseVariantPattern, getChineseTextVariantLengths } from '../zh/conversion.js';
 import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
+import { hasAdvancedGovernance, normalizeSubRuleGovernance } from './model.js';
+import { computeTextFingerprint, pickDeterministicFromPool } from '../governance/hash.js';
+import { collectDialogueRanges, isRangeOverlappingAny } from '../governance/dialogue.js';
+import { isMatchProtectedByWords, stitchDeletedBoundary } from '../governance/punctuation.js';
 
 // Final Program and temporary streaming replacement owner; callers own mutation and persistence.
 
@@ -113,6 +117,7 @@ function findTextTargetEntryForMatch(processor, match = '') {
 function createProcessorBucket() {
     return {
         textTargets: [],
+        advancedTextTargetCount: 0,
         wordToReplacements: Object.create(null),
         processors: [],
     };
@@ -148,6 +153,14 @@ function finalizeProcessorBucket(bucket, useZhVariantCompat, zhVariantOptions) {
     return processors;
 }
 
+function isGovernanceAllowedForChannel(governance, targetChannel) {
+    if (!governance || governance.channel === 'both') return true;
+    if (governance.channel === 'monitor') return false;
+    return targetChannel === 'prompt'
+        ? governance.channel === 'prompt'
+        : governance.channel === 'display';
+}
+
 export function compileProcessors(rules = [], options = {}) {
     return compileReplacementProcessors(rules, options, false);
 }
@@ -155,58 +168,91 @@ export function compileProcessors(rules = [], options = {}) {
 function compileReplacementProcessors(rules, options, includeAi) {
     const useZhVariantCompat = options.useZhVariantCompat === true;
     const zhVariantOptions = options.zhVariantOptions || {};
+    const targetChannel = options.channel === 'prompt' ? 'prompt' : 'display';
     const warn = typeof options.warn === 'function' ? options.warn : () => {};
     const dataBucket = createProcessorBucket();
+    const ruleList = Array.isArray(rules) ? rules : [];
 
-    for (const rule of (Array.isArray(rules) ? rules : [])) {
-        if (rule.enabled === false) continue;
+    for (let ruleIndex = 0; ruleIndex < ruleList.length; ruleIndex++) {
+        const rule = ruleList[ruleIndex];
+        if (!rule || rule.enabled === false) continue;
         const subRulesToProcess = Array.isArray(rule.subRules) ? rule.subRules : [];
 
-        for (const sub of subRulesToProcess) {
+        for (let subIndex = 0; subIndex < subRulesToProcess.length; subIndex++) {
+            const sub = subRulesToProcess[subIndex];
             if (!sub || typeof sub !== 'object' || sub.enabled === false) continue;
             const rewriteMode = sub.rewriteMode === 'ai' ? 'ai' : 'program';
             if (rewriteMode !== 'program' && !includeAi) continue;
 
+            const governance = normalizeSubRuleGovernance(sub);
+            if (!isGovernanceAllowedForChannel(governance, targetChannel)) continue;
+
             const mode = sub.mode || 'text';
             const targets = Array.isArray(sub.targets) ? [...sub.targets] : [];
             const replacements = Array.isArray(sub.replacements) ? [...sub.replacements] : [];
+            const advanced = hasAdvancedGovernance(sub);
+            const densityKey = `${ruleIndex}:${subIndex}`;
 
             if (mode === 'text') {
-                for (const t of targets) {
-                    if (t) {
+                const validTargets = targets.filter(Boolean);
+                if (validTargets.length === 0) continue;
+                if (!advanced) {
+                    for (const t of validTargets) {
                         addTextTargetToBucket(dataBucket, t, replacements);
                     }
+                } else {
+                    const uniqueTargets = [...new Set(validTargets)].sort((a, b) => b.length - a.length);
+                    const patterns = uniqueTargets.map((t) => buildTargetLiteralPattern(t, useZhVariantCompat, zhVariantOptions));
+                    const regex = new RegExp(`(${patterns.join('|')})`, 'gmu');
+                    dataBucket.advancedTextTargetCount += uniqueTargets.length;
+                    addProcessorToBucket(dataBucket, {
+                        regex,
+                        replacements,
+                        kind: 'text-gov',
+                        governance,
+                        ruleKey: `${ruleIndex}:${subIndex}:text-gov`,
+                        densityKey,
+                    });
                 }
             } else if (mode === 'regex') {
-                for (const t of targets) {
+                for (let tIndex = 0; tIndex < targets.length; tIndex++) {
+                    const t = targets[tIndex];
                     if (t) {
                         const compiled = compileRegexTarget(t, { useZhVariantCompat, zhVariantOptions });
                         if (!compiled.ok) {
                             warn(`忽略非法正则表达式: ${t} (${compiled.error.message})`);
                             continue;
                         }
-                        const processorBase = {
+                        addProcessorToBucket(dataBucket, {
                             replacements,
                             kind: 'regex',
-                        };
-                        addProcessorToBucket(dataBucket, {
-                            ...processorBase,
+                            governance,
+                            ruleKey: `${ruleIndex}:${subIndex}:regex:${tIndex}`,
+                            densityKey,
                             regex: new RegExp(compiled.value.regex.source, compiled.value.regex.flags),
                         });
                     }
                 }
             } else if (mode === 'simple') {
-                for (const t of targets) {
+                for (let tIndex = 0; tIndex < targets.length; tIndex++) {
+                    const t = targets[tIndex];
                     if (t) {
                         try {
                             const pattern = buildSimpleTargetPattern(t, useZhVariantCompat, zhVariantOptions);
-                            let testRegex = new RegExp(pattern, 'gmu');
+                            const testRegex = new RegExp(pattern, 'gmu');
                             if (testRegex.test("")) {
                                 warn(`拦截到危险的简易空匹配规则，已忽略: ${t}`);
                                 continue;
                             }
 
-                            addProcessorToBucket(dataBucket, { regex: new RegExp(pattern, 'gmu'), replacements, kind: 'simple' });
+                            addProcessorToBucket(dataBucket, {
+                                regex: new RegExp(pattern, 'gmu'),
+                                replacements,
+                                kind: 'simple',
+                                governance,
+                                ruleKey: `${ruleIndex}:${subIndex}:simple:${tIndex}`,
+                                densityKey,
+                            });
                         } catch (e) {
                             warn(`简易规则解析失败: ${t}`);
                         }
@@ -218,7 +264,7 @@ function compileReplacementProcessors(rules, options, includeAi) {
 
     return {
         dataProcessors: finalizeProcessorBucket(dataBucket, useZhVariantCompat, zhVariantOptions),
-        textTargetCount: dataBucket.textTargets.length,
+        textTargetCount: dataBucket.textTargets.length + dataBucket.advancedTextTargetCount,
     };
 }
 
@@ -231,6 +277,7 @@ export function buildProcessors() {
     const options = {
         useZhVariantCompat: settings.zhVariantCompatEnabled === true && isZhDictionaryReady(settings),
         zhVariantOptions: getZhVariantCompatOptions(settings),
+        channel: 'display',
         warn: (message) => logger.warn(message),
     };
     const compiled = compileProcessors(settings.rules || [], options);
@@ -308,8 +355,16 @@ function renderRegexReplacementTemplate(template, captures) {
 // Coordinates belong to this processor's input in this scope segment, never AI/Diff.
 function pickProgramCandidate(replacements, processor, match, options = {}) {
     if (replacements.length <= 1) return replacements[0] ?? '';
+    const useDeterministicHash = processor?.governance?.pickStrategy === 'hash' || options.channel === 'prompt';
+    const pickValue = () => {
+        if (useDeterministicHash) {
+            const seed = `${options.hashSeed || ''}:${processor?.ruleKey || processor?.kind || ''}:${String(match)}`;
+            return pickDeterministicFromPool(replacements, seed, options.occurrenceIndex || 0);
+        }
+        return pickReplacement(replacements);
+    };
     const choices = options.streamingChoices;
-    if (!choices) return pickReplacement(replacements);
+    if (!choices) return pickValue();
     const start = options.occurrenceStart;
     const scopeStart = options.scopeStart || 0;
     const matchedText = String(match);
@@ -317,7 +372,7 @@ function pickProgramCandidate(replacements, processor, match, options = {}) {
         && choice.scopeStart === scopeStart && choice.start === start
         && choice.matchedText === matchedText);
     const choice = existing || {
-        processor, scopeStart, start, matchedText, candidate: pickReplacement(replacements),
+        processor, scopeStart, start, matchedText, candidate: pickValue(),
     };
     choices.next.push(choice);
     return choice.candidate;
@@ -332,7 +387,7 @@ export function applyStreamingProgram(originalText, choices) {
         originalText,
         programRuntimeState.streamingProcessors,
         settings,
-        { streamingChoices: frameChoices },
+        { streamingChoices: frameChoices, channel: 'display' },
     );
     // Retain only actual occurrences in the latest frame, not historical choices.
     choices.splice(0, choices.length, ...frameChoices.next);
@@ -347,7 +402,7 @@ export function resolveProcessorReplacement(proc, match, args = [], options = {}
         return renderRegexReplacementTemplate(rep, extractRegexCaptures(args));
     }
 
-    if (proc?.kind === 'simple') {
+    if (proc?.kind === 'simple' || proc?.kind === 'text-gov') {
         const reps = proc.replacements;
         if (!reps || reps.length === 0) return '';
         const rep = pickProgramCandidate(reps, proc, match, options);
@@ -384,10 +439,81 @@ function getReplaceCallbackOffset(args = []) {
     return Number.isInteger(offset) ? offset : -1;
 }
 
+function processorNeedsGovernancePass(proc, options = {}) {
+    const gov = proc?.governance;
+    if (!gov) return options.channel === 'prompt';
+    return gov.skipDialogue === true
+        || gov.clauseSurgery === true
+        || (Array.isArray(gov.protectWords) && gov.protectWords.length > 0)
+        || gov.densityGate?.enabled === true
+        || gov.pickStrategy === 'hash'
+        || options.channel === 'prompt';
+}
+
+function sliceRangesToLocal(ranges = [], start = 0, end = 0) {
+    if (!Array.isArray(ranges) || ranges.length === 0) return [];
+    const local = [];
+    for (const range of ranges) {
+        if (range.end <= start || range.start >= end) continue;
+        local.push({
+            start: Math.max(range.start, start) - start,
+            end: Math.min(range.end, end) - start,
+        });
+    }
+    return local;
+}
+
+function buildDensityGateStateMap(source, editableRanges, processors = [], globalDialogueRanges = [], baseProtectedRanges = []) {
+    const densityMap = new Map();
+    const gatedProcs = (Array.isArray(processors) ? processors : [])
+        .filter((proc) => proc?.regex && proc?.governance?.densityGate?.enabled === true);
+    if (gatedProcs.length === 0) return densityMap;
+
+    const mvuRanges = collectMvuStatusPlaceholderRanges(source);
+    const allProtected = [...mvuRanges, ...(Array.isArray(baseProtectedRanges) ? baseProtectedRanges : [])];
+
+    for (const proc of gatedProcs) {
+        const key = proc.densityKey || proc.ruleKey || proc;
+        let state = densityMap.get(key);
+        if (!state) {
+            state = {
+                totalHits: 0,
+                seenValidHits: 0,
+                minFloorHits: proc.governance.densityGate.minFloorHits,
+                keepFirst: proc.governance.densityGate.keepFirst,
+            };
+            densityMap.set(key, state);
+        }
+
+        for (const editable of editableRanges) {
+            if (!editable || editable.end <= editable.start) continue;
+            const slice = source.slice(editable.start, editable.end);
+            const regex = new RegExp(proc.regex.source, proc.regex.flags);
+            let match;
+            while ((match = regex.exec(slice)) !== null) {
+                const matchedText = String(match[0] || '');
+                if (!matchedText) {
+                    regex.lastIndex += 1;
+                    continue;
+                }
+                const absStart = editable.start + match.index;
+                const absEnd = absStart + matchedText.length;
+                if (allProtected.some((range) => absStart < range.end && range.start < absEnd)) continue;
+                if (proc.governance.skipDialogue && isRangeOverlappingAny(absStart, absEnd, globalDialogueRanges)) continue;
+                if (proc.governance.protectWords?.length > 0 && isMatchProtectedByWords(source, absStart, absEnd, proc.governance.protectWords)) continue;
+                state.totalHits += 1;
+            }
+        }
+    }
+
+    return densityMap;
+}
+
 export function applyCompiledReplacementsWithTrackedRanges(originalText, processors = [], ranges = [], options = {}) {
     const source = String(originalText ?? '');
     if (!source) return { text: source, ranges: [...ranges], valid: true };
 
+    const processorList = Array.isArray(processors) ? processors : [];
     let text = source;
     let trackedRanges = (Array.isArray(ranges) ? ranges : []).map((range) => ({ ...range }));
     let protectedRanges = [
@@ -401,28 +527,162 @@ export function applyCompiledReplacementsWithTrackedRanges(originalText, process
         && range.end <= source.length);
     if (!valid) return { text: source, ranges: trackedRanges, valid: false };
 
-    (Array.isArray(processors) ? processors : []).forEach((proc) => {
+    const anyNeedsDialogue = processorList.some((proc) => proc?.governance?.skipDialogue === true);
+    let dialogueRanges = Array.isArray(options._dialogueRanges)
+        ? options._dialogueRanges.map((range) => ({ ...range }))
+        : (anyNeedsDialogue ? collectDialogueRanges(source) : []);
+
+    const anyNeedsHash = options.channel === 'prompt'
+        || processorList.some((proc) => proc?.governance?.pickStrategy === 'hash');
+    const hashSeed = options.hashSeed || (anyNeedsHash ? computeTextFingerprint(source) : '');
+
+    const densityMap = options._densityState instanceof Map
+        ? options._densityState
+        : buildDensityGateStateMap(
+            source,
+            [{ start: 0, end: source.length }],
+            processorList,
+            dialogueRanges,
+            options.protectedRanges || [],
+        );
+    const occurrenceCounters = options._occurrenceCounters instanceof Map
+        ? options._occurrenceCounters
+        : new Map();
+
+    processorList.forEach((proc) => {
         if (!proc?.regex) return;
+
+        if (!processorNeedsGovernancePass(proc, options)) {
+            let priorReplacementDelta = 0;
+            text = text.replace(proc.regex, (match, ...args) => {
+                const sourceStart = getReplaceCallbackOffset(args);
+                if (sourceStart < 0) {
+                    valid = false;
+                    return String(resolveProcessorReplacement(proc, match, args) ?? '');
+                }
+                const start = sourceStart + priorReplacementDelta;
+                const end = start + String(match).length;
+                if (protectedRanges.some((range) => start < range.end && range.start < end)) return match;
+                const replacement = String(resolveProcessorReplacement(proc, match, args, {
+                    ...options,
+                    occurrenceStart: sourceStart,
+                }) ?? '');
+                protectedRanges = projectTrackedRangesThroughReplacement(protectedRanges, start, end, replacement.length);
+                trackedRanges = projectTrackedRangesThroughReplacement(trackedRanges, start, end, replacement.length);
+                if (dialogueRanges.length > 0) {
+                    dialogueRanges = projectTrackedRangesThroughReplacement(dialogueRanges, start, end, replacement.length);
+                }
+                priorReplacementDelta += replacement.length - String(match).length;
+                return replacement;
+            });
+            return;
+        }
+
+        const gov = proc.governance || normalizeSubRuleGovernance({});
+        const densityKey = proc.densityKey || proc.ruleKey || proc;
+        const gate = gov.densityGate?.enabled ? densityMap.get(densityKey) : null;
+        if (gate && gate.totalHits < gate.minFloorHits) {
+            return;
+        }
+
+        const inputText = text;
+        const regex = new RegExp(proc.regex.source, proc.regex.flags);
+        let out = '';
+        let cursor = 0;
         let priorReplacementDelta = 0;
-        text = text.replace(proc.regex, (match, ...args) => {
-            const sourceStart = getReplaceCallbackOffset(args);
-            if (sourceStart < 0) {
-                valid = false;
-                return String(resolveProcessorReplacement(proc, match, args) ?? '');
+        let match;
+
+        while ((match = regex.exec(inputText)) !== null) {
+            const matchText = String(match[0] || '');
+            const sourceStart = match.index;
+            const sourceEnd = sourceStart + matchText.length;
+            if (!matchText) {
+                regex.lastIndex += 1;
+                continue;
             }
-            const start = sourceStart + priorReplacementDelta;
-            const end = start + String(match).length;
-            if (protectedRanges.some((range) => start < range.end && range.start < end)) return match;
-            const replacement = String(resolveProcessorReplacement(proc, match, args, {
+            if (sourceStart < cursor) {
+                regex.lastIndex = cursor;
+                continue;
+            }
+
+            const currentStart = sourceStart + priorReplacementDelta;
+            const currentEnd = currentStart + matchText.length;
+            if (protectedRanges.some((range) => currentStart < range.end && range.start < currentEnd)) {
+                continue;
+            }
+            if (gov.skipDialogue && isRangeOverlappingAny(currentStart, currentEnd, dialogueRanges)) {
+                continue;
+            }
+            if (gov.protectWords?.length > 0 && isMatchProtectedByWords(inputText, sourceStart, sourceEnd, gov.protectWords)) {
+                continue;
+            }
+
+            if (gate) {
+                const hitIndex = gate.seenValidHits;
+                gate.seenValidHits += 1;
+                if (hitIndex < gate.keepFirst) {
+                    continue;
+                }
+            }
+
+            const occKey = proc.ruleKey || proc;
+            const occurrenceIndex = occurrenceCounters.get(occKey) || 0;
+            occurrenceCounters.set(occKey, occurrenceIndex + 1);
+
+            const callbackArgs = [
+                ...match.slice(1),
+                sourceStart,
+                inputText,
+            ];
+            if (match.groups && typeof match.groups === 'object') {
+                callbackArgs.push(match.groups);
+            }
+
+            const replacement = String(resolveProcessorReplacement(proc, matchText, callbackArgs, {
                 ...options,
+                hashSeed,
                 occurrenceStart: sourceStart,
+                occurrenceIndex,
             }) ?? '');
-            protectedRanges = projectTrackedRangesThroughReplacement(protectedRanges, start, end, replacement.length);
-            trackedRanges = projectTrackedRangesThroughReplacement(trackedRanges, start, end, replacement.length);
-            priorReplacementDelta += replacement.length - String(match).length;
-            return replacement;
-        });
+
+            out += inputText.slice(cursor, sourceStart);
+
+            let leftTrim = 0;
+            let rightTrim = 0;
+            if (replacement === '' && gov.clauseSurgery) {
+                const rightRemaining = inputText.slice(sourceEnd);
+                const stitched = stitchDeletedBoundary(out, rightRemaining);
+                const wantLeftTrim = out.length - stitched.left.length;
+                const wantRightTrim = rightRemaining.length - stitched.right.length;
+                if (wantLeftTrim > 0 && !protectedRanges.some((range) => (currentStart - wantLeftTrim) < range.end && range.start < currentStart)) {
+                    leftTrim = wantLeftTrim;
+                    out = out.slice(0, out.length - leftTrim);
+                }
+                if (wantRightTrim > 0 && !protectedRanges.some((range) => currentEnd < range.end && range.start < (currentEnd + wantRightTrim))) {
+                    rightTrim = wantRightTrim;
+                }
+            }
+
+            out += replacement;
+            cursor = sourceEnd + rightTrim;
+            if (rightTrim > 0 && regex.lastIndex < cursor) {
+                regex.lastIndex = cursor;
+            }
+
+            const effectiveStart = currentStart - leftTrim;
+            const effectiveEnd = currentEnd + rightTrim;
+            protectedRanges = projectTrackedRangesThroughReplacement(protectedRanges, effectiveStart, effectiveEnd, replacement.length);
+            trackedRanges = projectTrackedRangesThroughReplacement(trackedRanges, effectiveStart, effectiveEnd, replacement.length);
+            if (dialogueRanges.length > 0) {
+                dialogueRanges = projectTrackedRangesThroughReplacement(dialogueRanges, effectiveStart, effectiveEnd, replacement.length);
+            }
+            priorReplacementDelta += replacement.length - (matchText.length + leftTrim + rightTrim);
+        }
+
+        out += inputText.slice(cursor);
+        text = out;
     });
+
     return { text, ranges: trackedRanges, valid };
 }
 
@@ -444,19 +704,45 @@ export function applyReplacements(originalText, options = {}) {
 
 export function countProcessorMatches(originalText, processors = []) {
     if (typeof originalText !== 'string' || !originalText) return 0;
-    let hitCount = 0;
+    const processorList = Array.isArray(processors) ? processors : [];
     const protectedRanges = collectMvuStatusPlaceholderRanges(originalText);
+    const anyNeedsDialogue = processorList.some((proc) => proc?.governance?.skipDialogue === true);
+    const dialogueRanges = anyNeedsDialogue ? collectDialogueRanges(originalText) : [];
+    const densityMap = buildDensityGateStateMap(
+        originalText,
+        [{ start: 0, end: originalText.length }],
+        processorList,
+        dialogueRanges,
+        [],
+    );
 
-    (Array.isArray(processors) ? processors : []).forEach((processor) => {
+    let hitCount = 0;
+    processorList.forEach((processor) => {
         if (!processor?.regex) return;
+        const gov = processor.governance;
+        const densityKey = processor.densityKey || processor.ruleKey || processor;
+        const gate = gov?.densityGate?.enabled ? densityMap.get(densityKey) : null;
+        if (gate && gate.totalHits < gate.minFloorHits) return;
+
         const regex = new RegExp(processor.regex.source, processor.regex.flags);
         let match;
         while ((match = regex.exec(originalText)) !== null) {
             const matchedText = String(match[0] || '');
             if (matchedText) {
-                if (!protectedRanges.some((range) => match.index < range.end && range.start < match.index + matchedText.length)) hitCount++;
+                const start = match.index;
+                const end = start + matchedText.length;
+                if (protectedRanges.some((range) => start < range.end && range.start < end)) continue;
+                if (gov?.skipDialogue && isRangeOverlappingAny(start, end, dialogueRanges)) continue;
+                if (gov?.protectWords?.length > 0 && isMatchProtectedByWords(originalText, start, end, gov.protectWords)) continue;
+                if (gate) {
+                    const idx = gate.seenValidHits;
+                    gate.seenValidHits += 1;
+                    if (idx < gate.keepFirst) continue;
+                }
+                hitCount++;
+            } else {
+                regex.lastIndex++;
             }
-            else regex.lastIndex++;
         }
     });
 
@@ -489,10 +775,49 @@ export function countScopedProcessorMatches(originalText, processors = [], setti
     );
     if (plan.editableRanges.length === 0) return 0;
 
+    const processorList = Array.isArray(processors) ? processors : [];
+    const anyNeedsDialogue = processorList.some((proc) => proc?.governance?.skipDialogue === true);
+    const globalDialogueRanges = anyNeedsDialogue ? collectDialogueRanges(originalText) : [];
+    const mvuRanges = collectMvuStatusPlaceholderRanges(originalText);
+    const densityMap = buildDensityGateStateMap(
+        originalText,
+        plan.editableRanges,
+        processorList,
+        globalDialogueRanges,
+        [],
+    );
+
     let hitCount = 0;
-    for (const range of plan.editableRanges) {
-        if (range.end > range.start) {
-            hitCount += countProcessorMatches(originalText.slice(range.start, range.end), processors);
+    for (const editable of plan.editableRanges) {
+        if (editable.end <= editable.start) continue;
+        const slice = originalText.slice(editable.start, editable.end);
+        for (const processor of processorList) {
+            if (!processor?.regex) continue;
+            const gov = processor.governance;
+            const densityKey = processor.densityKey || processor.ruleKey || processor;
+            const gate = gov?.densityGate?.enabled ? densityMap.get(densityKey) : null;
+            if (gate && gate.totalHits < gate.minFloorHits) continue;
+
+            const regex = new RegExp(processor.regex.source, processor.regex.flags);
+            let match;
+            while ((match = regex.exec(slice)) !== null) {
+                const matchedText = String(match[0] || '');
+                if (!matchedText) {
+                    regex.lastIndex++;
+                    continue;
+                }
+                const absStart = editable.start + match.index;
+                const absEnd = absStart + matchedText.length;
+                if (mvuRanges.some((range) => absStart < range.end && range.start < absEnd)) continue;
+                if (gov?.skipDialogue && isRangeOverlappingAny(absStart, absEnd, globalDialogueRanges)) continue;
+                if (gov?.protectWords?.length > 0 && isMatchProtectedByWords(originalText, absStart, absEnd, gov.protectWords)) continue;
+                if (gate) {
+                    const idx = gate.seenValidHits;
+                    gate.seenValidHits += 1;
+                    if (idx < gate.keepFirst) continue;
+                }
+                hitCount++;
+            }
         }
     }
     return hitCount;
@@ -544,11 +869,26 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
         && range.end <= source.length);
     if (!source || !valid) return { text: source, ranges: [...ranges], valid };
 
+    const processorList = Array.isArray(processors) ? processors : [];
     const plan = resolveTwoLevelScopePlan(
         source,
         scopeSettings,
         buildScopePlanOptionsForSettings(scopeSettings, options),
     );
+
+    const anyNeedsDialogue = processorList.some((proc) => proc?.governance?.skipDialogue === true);
+    const globalDialogueRanges = anyNeedsDialogue ? collectDialogueRanges(source) : [];
+    const anyNeedsHash = options.channel === 'prompt'
+        || processorList.some((proc) => proc?.governance?.pickStrategy === 'hash');
+    const sharedHashSeed = options.hashSeed || (anyNeedsHash ? computeTextFingerprint(source) : '');
+    const sharedDensityMap = buildDensityGateStateMap(
+        source,
+        plan.editableRanges,
+        processorList,
+        globalDialogueRanges,
+        options.protectedRanges || [],
+    );
+    const sharedOccurrenceCounters = new Map();
 
     const transformRange = (start, end, shouldTransform) => {
         const localRanges = [];
@@ -561,21 +901,19 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
             localRanges.push({ ...range, start: range.start - start, end: range.end - start });
         }
         const segment = source.slice(start, end);
-        const localOptions = options.protectedRanges ? {
+        const localOptions = {
             ...options,
             scopeStart: start,
-            protectedRanges: options.protectedRanges
-                .filter((range) => range.start < end && start < range.end)
-                .map((range) => ({
-                    start: Math.max(range.start, start) - start,
-                    end: Math.min(range.end, end) - start,
-                })),
-        } : {
-            ...options,
-            scopeStart: start,
+            hashSeed: sharedHashSeed,
+            _dialogueRanges: sliceRangesToLocal(globalDialogueRanges, start, end),
+            _densityState: sharedDensityMap,
+            _occurrenceCounters: sharedOccurrenceCounters,
+            ...(options.protectedRanges ? {
+                protectedRanges: sliceRangesToLocal(options.protectedRanges, start, end),
+            } : {}),
         };
         const result = shouldTransform
-            ? applyCompiledReplacementsWithTrackedRanges(segment, processors, localRanges, localOptions)
+            ? applyCompiledReplacementsWithTrackedRanges(segment, processorList, localRanges, localOptions)
             : { text: segment, ranges: localRanges, valid: true };
         valid = valid && result.valid;
         return result;

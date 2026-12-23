@@ -14,6 +14,9 @@ import { collectAttributedTagRanges, resolveTwoLevelScopePlan } from '../scope/s
 import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
 import { collectXmlCommentRanges, maskXmlCommentRanges } from './commentProtection.js';
 import { collectVariableUpdateRanges, omitVariableUpdates } from '../text/variableUpdates.js';
+import { normalizeSubRuleGovernance } from '../rules/model.js';
+import { collectDialogueRanges, isRangeOverlappingAny } from '../governance/dialogue.js';
+import { isMatchProtectedByWords } from '../governance/punctuation.js';
 
 export function getAiXmlScopeTag(aiSettings, settings = null) {
     if (aiSettings?.forceWholeMessage === true) {
@@ -155,12 +158,15 @@ export function compileAiMatchers(settings, options = {}) {
         ? options.useZhVariantCompat === true
         : settings.zhVariantCompatEnabled === true && isZhDictionaryReady(settings);
     const zhVariantOptions = options.zhVariantOptions || getZhVariantCompatOptions(settings);
+    const includeMonitor = options.includeMonitor === true;
     const matchers = [];
 
     (settings.rules || []).forEach((rule, ruleIndex) => {
         if (!rule || rule.enabled === false) return;
         (rule.subRules || []).forEach((subRule, subRuleIndex) => {
             if (!subRule || subRule.enabled === false || subRule.rewriteMode !== 'ai') return;
+            const governance = normalizeSubRuleGovernance(subRule);
+            if (!includeMonitor && (governance.channel === 'monitor' || governance.channel === 'prompt')) return;
             const mode = subRule.mode || 'text';
             const targets = Array.isArray(subRule.targets) ? subRule.targets : [];
             const replacements = Array.isArray(subRule.replacements) ? subRule.replacements : [];
@@ -172,6 +178,7 @@ export function compileAiMatchers(settings, options = {}) {
                 ruleLabel,
                 mode,
                 replacements,
+                governance,
                 aiPromptTemplate: String(subRule.aiPromptTemplate || ''),
             };
 
@@ -254,7 +261,11 @@ export function collectAiMatches(text, settings, aiSettings, options = {}) {
     const matchers = Array.isArray(options.compiledMatchers)
         ? options.compiledMatchers
         : compileAiMatchers(settings, options);
+    const anyNeedsDialogue = matchers.some((matcher) => matcher?.governance?.skipDialogue === true);
+    const dialogueRanges = anyNeedsDialogue ? collectDialogueRanges(source) : [];
+
     for (const matcher of matchers) {
+        const gov = matcher?.governance;
         for (const editableRange of plan.editableRanges) {
             matcher.regex.lastIndex = editableRange.start;
             let match;
@@ -269,6 +280,12 @@ export function collectAiMatches(text, settings, aiSettings, options = {}) {
                 }
                 if (!matchedText || end <= start) {
                     matcher.regex.lastIndex += 1;
+                    continue;
+                }
+                if (gov?.skipDialogue && isRangeOverlappingAny(start, end, dialogueRanges)) {
+                    continue;
+                }
+                if (gov?.protectWords?.length > 0 && isMatchProtectedByWords(source, start, end, gov.protectWords)) {
                     continue;
                 }
                 matches.push({

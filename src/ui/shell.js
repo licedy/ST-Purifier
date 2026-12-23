@@ -48,7 +48,7 @@ const responsivePageMetadata = {
     },
     clean: {
         title: '净化',
-        description: '管理需要被改写或保护的 XML 标签范围及深度净化设置。',
+        description: '配置两级嵌套作用范围（目标正文标签与内部保护剥离）及深度净化。',
     },
     bind: {
         title: '绑定',
@@ -56,7 +56,7 @@ const responsivePageMetadata = {
     },
     tools: {
         title: '工具',
-        description: '管理预设绑定、简繁转换及其他扩展功能。',
+        description: '管理预设绑定、简繁转换、本地诊断及其他扩展功能。',
     },
 };
 
@@ -92,13 +92,13 @@ export async function setupUI(renderTemplate, templateDirectory) {
         $('#extensions_settings').append(`
             <div id="blai-extension-settings-entry" class="inline-drawer blai-extension-settings-entry">
                 <div class="inline-drawer-toggle inline-drawer-header">
-                    <b>屏蔽词净化助手 AI版</b>
+                    <b>净化工坊</b>
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down interactable"></div>
                 </div>
                 <div class="inline-drawer-content">
                     <button id="blai-wand-btn-panel" type="button" class="menu_button blai-extension-open-btn">
                         <i class="fa-solid fa-language fa-fw"></i>
-                        <span>打开 AI 词汇映射</span>
+                        <span>打开净化工坊</span>
                     </button>
                 </div>
             </div>
@@ -107,8 +107,8 @@ export async function setupUI(renderTemplate, templateDirectory) {
 
     if (!$('#blai-wand-btn').length) {
         $('#data_bank_wand_container').append(`
-            <div id="blai-wand-btn" class="list-group-item flex-container flexGap5" title="词汇映射管理">
-                <div class="fa-solid fa-language fa-fw extensionsMenuExtensionButton"></div><span>词汇映射</span>
+            <div id="blai-wand-btn" class="list-group-item flex-container flexGap5" title="净化工坊">
+                <div class="fa-solid fa-language fa-fw extensionsMenuExtensionButton"></div><span>净化工坊</span>
             </div>`);
     }
     ensureExtensionPanelEntry();

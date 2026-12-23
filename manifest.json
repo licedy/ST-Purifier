@@ -4,7 +4,7 @@
     "js": "index.js",
     "css": "style.css",
     "author": "Personal Fork (Based on Veridis)",
-    "version": "4.0.0",
+    "version": "4.2.0",
     "description": "面向 SillyTavern / TauriTavern 的统一文本治理与净化工坊：融合屏蔽词净化改写与去 AI 味滤味引擎。",
-    "update_note": "建立净化工坊 4.0.0 二改初始化基线；确立两级标签作用域与统一文本治理内核规则；完成旧文档清洗与极简预览台配置。"
+    "update_note": "完成滤味工坊有机融合：统一规则模型全面支持生效通道（双通道/仅不喂AI/仅正文/雷达监测）、FNV-1a 确定性哈希轮换、引号对白保护、同楼密度闸门（满N留K替余）、上下文保护词与删词标点缝合；接入 CHAT_COMPLETION_PROMPT_READY 上下文防传染通道与透视窗味觉雷达诊断；提供前端可视化策略编辑器与一键导入滤味精选规则包。"
 }

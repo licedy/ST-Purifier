@@ -1109,6 +1109,98 @@
     resize: vertical !important;
 }
 
+#blai-subrule-edit-modal .blai-subrule-governance {
+    margin: 0 0 12px !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 10px !important;
+    background: color-mix(in srgb, var(--bg-surface) 92%, var(--accent-color) 8%) !important;
+    overflow: hidden !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-summary {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 10px 12px !important;
+    cursor: pointer !important;
+    font-size: calc(13px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 600 !important;
+    color: var(--text-main) !important;
+    list-style: none !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-summary::-webkit-details-marker {
+    display: none !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-body {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    padding: 10px 12px 12px !important;
+    border-top: 1px solid var(--border-color) !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-field {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-checks {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px 16px !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-check {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    font-size: calc(13px * var(--blai-ui-font-scale, 1)) !important;
+    color: var(--text-main) !important;
+    cursor: pointer !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-density {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-density-inputs {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+    color: var(--text-secondary) !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-num {
+    width: 64px !important;
+    min-width: 56px !important;
+    padding: 5px 8px !important;
+    text-align: center !important;
+}
+
+.blai-gov-badge-prompt {
+    background: color-mix(in srgb, #6b7fd7 18%, transparent) !important;
+    color: color-mix(in srgb, var(--text-main) 28%, #5b70cc) !important;
+}
+
+.blai-gov-badge-monitor {
+    background: color-mix(in srgb, #c88a2e 18%, transparent) !important;
+    color: color-mix(in srgb, var(--text-main) 25%, #b3741a) !important;
+}
+
 #blai-rule-search-modal .blai-modal-card {
     width: min(520px, calc(100vw - 28px)) !important;
     border-radius: 20px !important;
@@ -1118,6 +1210,9 @@
     width: calc(100vw - 20px) !important;
     max-height: calc(100dvh - 20px) !important;
     padding: 12px !important;
+}
+#blai-subrule-edit-modal .blai-subrule-gov-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
 }}
 
 #blai-purifier-popup .blai-home-page {

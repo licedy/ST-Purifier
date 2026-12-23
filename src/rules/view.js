@@ -5,7 +5,7 @@
 import { extensionName } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
 import { rulesUiState, markRulesUiDirty } from './state.js';
-import { isRuleActivationWarningEnabled, parseInputToWords } from './model.js';
+import { hasAdvancedGovernance, isRuleActivationWarningEnabled, normalizeSubRuleGovernance, parseInputToWords } from './model.js';
 import { safeHtml } from '../ui/html.js';
 
 function formatReplacementCandidatePreview(value) {
@@ -33,6 +33,23 @@ function getRulePreviewTagText(mode = 'text') {
     if (mode === 'regex') return '正则';
     if (mode === 'simple') return '简易';
     return '普通';
+}
+
+function buildGovernanceBadgesHtml(sub = {}, badgeClass = 'blai-mapping-badge', maxCount = 6) {
+    const gov = normalizeSubRuleGovernance(sub);
+    const items = [];
+    if (gov.channel === 'prompt') items.push({ text: '仅不喂AI', extra: 'blai-gov-badge-prompt' });
+    else if (gov.channel === 'display') items.push({ text: '仅正文', extra: '' });
+    else if (gov.channel === 'monitor') items.push({ text: '雷达监测', extra: 'blai-gov-badge-monitor' });
+    if (gov.pickStrategy === 'hash') items.push({ text: '哈希轮换', extra: '' });
+    if (gov.skipDialogue) items.push({ text: '跳对白', extra: '' });
+    if (gov.densityGate.enabled) items.push({ text: `满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst}`, extra: '' });
+    if (gov.clauseSurgery) items.push({ text: '标点缝合', extra: '' });
+    if (gov.protectWords.length > 0) items.push({ text: `保护词×${gov.protectWords.length}`, extra: '' });
+
+    return items.slice(0, maxCount)
+        .map((item) => `<span class="${badgeClass}${item.extra ? ` ${item.extra}` : ''}">${item.text}</span>`)
+        .join('');
 }
 
 function getRuleSourcePreviewText(sub = {}) {
@@ -411,19 +428,24 @@ export function renderTags() {
             const mode = sub.mode || 'text';
             const tagText = getRulePreviewTagText(mode);
             const tPreview = getRuleSourcePreviewText(sub);
-            const rPreview = getRewriteMode(sub) === 'ai'
-                ? 'AI 运行时生成'
-                : formatReplacementPreview(sub.replacements || [], mode);
+            const gov = normalizeSubRuleGovernance(sub);
+            const rPreview = gov.channel === 'monitor'
+                ? '仅雷达监测（不自动改写）'
+                : (getRewriteMode(sub) === 'ai'
+                    ? 'AI 运行时生成'
+                    : formatReplacementPreview(sub.replacements || [], mode));
             const subEnabled = sub.enabled !== false;
             const rewriteBadge = getRewriteMode(sub) === 'ai'
                 ? '<span class="blai-home-rule-badge">AI 改写</span>'
                 : '';
+            const govBadges = buildGovernanceBadgesHtml(sub, 'blai-home-rule-badge', 3);
             return `
                 <div class="blai-home-rule-item ${subEnabled ? '' : 'blai-is-disabled'}">
                     <div class="blai-home-rule-source">
                         <div class="blai-home-rule-labels">
                             <span class="blai-home-rule-badge">${tagText}</span>
                             ${rewriteBadge}
+                            ${govBadges}
                         </div>
                         <span class="blai-home-source-text">${tPreview}</span>
                     </div>
@@ -507,10 +529,14 @@ export function renderSubrulesToModal() {
         const badgeHTML = `<span class="blai-mapping-badge">${badgeText}</span>`;
 
         const tPreview = getRuleSourcePreviewText(sub);
-        const rPreview = formatReplacementPreview(sub.replacements || [], mode);
+        const gov = normalizeSubRuleGovernance(sub);
+        const rPreview = gov.channel === 'monitor'
+            ? '仅雷达监测（不自动改写）'
+            : formatReplacementPreview(sub.replacements || [], mode);
         const rewriteBadge = getRewriteMode(sub) === 'ai'
             ? '<span class="blai-mapping-badge">AI 改写</span>'
             : '';
+        const govBadges = buildGovernanceBadgesHtml(sub, 'blai-mapping-badge', 6);
 
         let remarkHTML = '';
         if (remark) {
@@ -531,6 +557,7 @@ export function renderSubrulesToModal() {
                         </label>
                         ${badgeHTML}
                         ${rewriteBadge}
+                        ${govBadges}
                     </div>
                     <div class="blai-subrule-btn-group">
                         <button class="blai-move-subrule-up-btn blai-icon-btn" data-index="${i}" title="上移" ${moveUpDisabled}><i class="fas fa-arrow-up"></i></button>
@@ -561,9 +588,11 @@ export function openSingleRuleModal(index, options = {}) {
     let remark = '';
     let rewriteMode = 'program';
     let aiPromptTemplate = '';
+    let activeSub = null;
 
     if (index >= 0 && rulesUiState.currentEditingSubrules[index]) {
         const sub = rulesUiState.currentEditingSubrules[index];
+        activeSub = sub;
         mode = sub.mode || 'simple';
         tStr = (sub.targets || []).join(mode === 'text' ? ', ' : '\n');
         replacements = Array.isArray(sub.replacements) ? sub.replacements : [];
@@ -572,12 +601,25 @@ export function openSingleRuleModal(index, options = {}) {
         aiPromptTemplate = String(sub.aiPromptTemplate || '');
     }
 
+    const gov = normalizeSubRuleGovernance(activeSub || {});
+
     $('#blai-modal-sub-mode').val(mode).data('current-mode', mode);
     $('#blai-modal-sub-rewrite-mode').val(rewriteMode);
     $('#blai-modal-sub-target').val(tStr);
     setSingleRuleReplacementEditor(mode, replacements);
     $('#blai-modal-sub-remark').val(remark);
     $('#blai-modal-sub-ai-prompt').val(aiPromptTemplate);
+
+    $('#blai-modal-sub-channel').val(gov.channel);
+    $('#blai-modal-sub-pick-strategy').val(gov.pickStrategy);
+    $('#blai-modal-sub-skip-dialogue').prop('checked', gov.skipDialogue);
+    $('#blai-modal-sub-clause-surgery').prop('checked', gov.clauseSurgery);
+    $('#blai-modal-sub-density-enabled').prop('checked', gov.densityGate.enabled);
+    $('#blai-modal-sub-density-min').val(gov.densityGate.minFloorHits);
+    $('#blai-modal-sub-density-keep').val(gov.densityGate.keepFirst);
+    $('#blai-modal-sub-density-inputs').prop('hidden', !gov.densityGate.enabled);
+    $('#blai-modal-sub-protect-words').val(gov.protectWords.join(', '));
+    $('#blai-modal-sub-governance').prop('open', hasAdvancedGovernance(activeSub || {}));
 
     $('#blai-modal-sub-mode').trigger('change');
     $('#blai-modal-sub-rewrite-mode').trigger('change');

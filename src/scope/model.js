@@ -449,6 +449,56 @@ export function getEnabledScopeExcludePatterns(settings = {}) {
     return normalizeScopeExcludePatternList(settings?.scopeExcludePatterns).filter((entry) => entry.enabled !== false);
 }
 
+export function migrateLegacyCleanseInsideScopeSettings(settings) {
+    if (!settings || typeof settings !== 'object') return false;
+    settings.targetScopeTags = normalizeTargetScopeTagList(settings.targetScopeTags);
+    settings.scopeExcludePatterns = normalizeScopeExcludePatternList(settings.scopeExcludePatterns);
+
+    if (settings.twoLevelScopeMigrated === true) {
+        settings.scopeTagMode = 'protect';
+        return false;
+    }
+
+    let migrated = false;
+    if (settings.scopeTagMode === 'cleanse-inside') {
+        const mergedTags = mergeScopeTagsWithBuiltins(settings.scopeTags, settings.scopeTagBuiltinDismissed);
+        const migratedTargets = [...settings.targetScopeTags];
+        const remainingProtected = [];
+        for (const tag of mergedTags) {
+            if (tag.enabled !== false && !tag.builtin && !isCotScopeTagEntry(tag)) {
+                migratedTargets.push({
+                    tagName: tag.tagName,
+                    startTag: tag.startTag,
+                    endTag: tag.endTag,
+                    label: tag.label,
+                    enabled: true,
+                });
+                migrated = true;
+                continue;
+            }
+            if (tag.enabled !== false && tag.builtin && !isCotScopeTagEntry(tag)) {
+                migratedTargets.push({
+                    tagName: tag.tagName,
+                    startTag: tag.startTag,
+                    endTag: tag.endTag,
+                    label: tag.label,
+                    enabled: true,
+                });
+                remainingProtected.push({ ...tag, enabled: false });
+                migrated = true;
+                continue;
+            }
+            remainingProtected.push(tag);
+        }
+        settings.targetScopeTags = normalizeTargetScopeTagList(migratedTargets);
+        settings.scopeTags = remainingProtected;
+    }
+
+    settings.scopeTagMode = 'protect';
+    settings.twoLevelScopeMigrated = true;
+    return migrated;
+}
+
 export function isCotScopeSkippingEnabled(settings = null) {
     const resolvedSettings = settings || getAppContext().extension_settings?.[extensionName] || {};
     const scopeTags = mergeScopeTagsWithBuiltins(

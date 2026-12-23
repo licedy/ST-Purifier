@@ -20,6 +20,7 @@ import { classifyHostGenerationStart, generationLifecycle } from './generationLi
 import { handleStreamingToken, injectDiffButtonsStreamingSafe, resetStreamingProcessorInstallFailureState } from './streaming.js';
 import { initDomObserver, initPersonaProtectionObserver } from '../dom/observer.js';
 import { clearPendingShujukuRewrite, markLatestMessageShujukuRewritePending } from '../shujuku/realtime.js';
+import { handlePromptReadyGovernance } from '../governance/promptChannel.js';
 
 export function initRealtimeInterceptor() {
     generationLifecycle.configure({
@@ -336,6 +337,13 @@ export function bindHostLifecycleEvents() {
             resetStreamingProcessorInstallFailureState();
             applyCharacterPresetBinding(true);
             performGlobalChatMaintenance();
+        });
+    }
+
+    const promptReadyEvent = event_types?.CHAT_COMPLETION_PROMPT_READY || 'chat_completion_prompt_ready';
+    if (promptReadyEvent && typeof eventSource?.on === 'function') {
+        eventSource.on(promptReadyEvent, (payload) => {
+            handlePromptReadyGovernance(payload);
         });
     }
 

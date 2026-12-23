@@ -22,6 +22,8 @@ import { clearMessageDisplayText, commitCurrentMessageText, getMessageDiffBranch
 import { getMessageDiffMeta, isMessageDiffReverted, setMessageDiffReverted, restoreMessageDiffResult, writeMessageDiffAiStage } from './messageMeta.js';
 import { findRelatedRulesForDiffChange } from './relatedRules.js';
 import { requestManualAiRewriteForMessage } from '../aiRewrite/index.js';
+import { scanGovernanceRadar } from '../governance/radar.js';
+import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
 
 export function recleanseDiffMessageAtIndex(index) {
     const { chat } = getAppContext();
@@ -336,13 +338,55 @@ export function bindDiffEvents() {
         diffRuntimeState.currentMessage = null;
     };
 
+    const buildDiffRadarBannerHtml = (messageText, settings) => {
+        const text = String(messageText || '');
+        if (!text || !settings) return '';
+        const report = scanGovernanceRadar(text, settings, {
+            useZhVariantCompat: settings.zhVariantCompatEnabled === true && isZhDictionaryReady(settings),
+            zhVariantOptions: getZhVariantCompatOptions(settings),
+            maxItems: 24,
+        });
+        if (!report || report.totalHits === 0) return '';
+        const badges = [];
+        if (report.monitorHits > 0) badges.push(`雷达监测 ${report.monitorHits} 处`);
+        if (report.promptOnlyHits > 0) badges.push(`仅不喂AI ${report.promptOnlyHits} 处`);
+        const itemsHtml = report.items.map((item) => {
+            const channelLabel = item.channel === 'prompt' ? '仅不喂AI' : '雷达监测';
+            const subNote = item.remark ? ` · ${escapeHtml(item.remark)}` : '';
+            return `
+                <div class="blai-diff-radar-item">
+                    <div class="blai-diff-radar-item-head">
+                        <span class="blai-diff-radar-tag">${channelLabel}</span>
+                        <strong>${escapeHtml(item.ruleName)}${subNote}</strong>
+                    </div>
+                    <div class="blai-diff-radar-snippet">${escapeHtml(item.snippet)}</div>
+                </div>
+            `;
+        }).join('');
+        const truncatedNote = report.truncated
+            ? `<div class="blai-diff-radar-snippet">仅展示前 ${report.items.length} 条命中（共 ${report.totalHits} 处）。</div>`
+            : '';
+        return `
+            <details class="blai-diff-radar-bar">
+                <summary class="blai-diff-radar-summary">
+                    <i class="fas fa-radar fa-satellite-dish" aria-hidden="true"></i>
+                    <span>味觉雷达诊断：命中 ${report.totalHits} 处</span>
+                    <span class="blai-diff-radar-summary-meta">（${badges.join(' · ')}，未自动改动正文，点击展开）</span>
+                </summary>
+                <div class="blai-diff-radar-list">${itemsHtml}${truncatedNote}</div>
+            </details>
+        `;
+    };
+
     async function renderDiffModalContent(index) {
         cancelComparison();
         renderedSnapshot = null;
         const msg = getDiffMessageByIndex(index);
         if (!msg) { closeDiffModal(); return; }
+        const settings = extension_settings[extensionName];
         const meta = getMessageDiffMeta(msg);
-        const mode = extension_settings[extensionName].diffViewMode || 'snippet';
+        const mode = settings.diffViewMode || 'snippet';
+        const radarHtml = buildDiffRadarBannerHtml(msg.mes, settings);
         closeDiffRelatedModal();
         syncDiffPreferenceMenuState();
         syncDiffModeToggleState(mode);
@@ -351,17 +395,17 @@ export function bindDiffEvents() {
         const contentEl = $('#blai-diff-modal-content');
         if (isMessageDiffReverted(msg)) {
             const current = !meta ? '历史对比文本已超出保留范围。' : msg.mes === meta.originalMes ? '当前显示为原始文本。' : '当前文本与保留原文不同。';
-            contentEl.html(`<div class="blai-diff-empty"><i class="fas fa-shield-halved blai-diff-reverted-icon"></i>此消息已撤回并处于免净化保护状态，${current}可用“恢复上次结果”取回保留结果，或点击“AI 改写”重新生成。历史结果缺失或当前原文已编辑时不可直接恢复。</div>`);
+            contentEl.html(`${radarHtml}<div class="blai-diff-empty"><i class="fas fa-shield-halved blai-diff-reverted-icon"></i>此消息已撤回并处于免净化保护状态，${current}可用“恢复上次结果”取回保留结果，或点击“AI 改写”重新生成。历史结果缺失或当前原文已编辑时不可直接恢复。</div>`);
             return;
         }
         if (!meta) {
-            contentEl.html('<div class="blai-diff-empty">当前消息未触发差异。</div>');
+            contentEl.html(`${radarHtml}<div class="blai-diff-empty">当前消息未触发差异。</div>`);
             return;
         }
         const pairs = ['ai', 'program'].flatMap(section => {
             const pair = getDiffComparisonForMessage(index, section);
             if (!pair) return [];
-            const aiSettings = extension_settings[extensionName].aiRewrite;
+            const aiSettings = settings.aiRewrite;
             return [{ ...pair, section, ...(mode === 'full' ? {} : {
                 oldRanges: collectAiXmlScopeSegments(pair.oldText, aiSettings, { includeEmpty: true }),
                 newRanges: collectAiXmlScopeSegments(pair.newText, aiSettings, { includeEmpty: true }),
@@ -370,13 +414,13 @@ export function bindDiffEvents() {
         const controller = new AbortController();
         comparisonController = controller;
         const branchKey = getMessageDiffBranchKey(msg);
-        contentEl.html('<div class="blai-diff-empty">正在比较文本…</div>');
+        contentEl.html(`${radarHtml}<div class="blai-diff-empty">正在比较文本…</div>`);
         let rendered;
         try {
             rendered = await renderDiffDocumentInBackground(pairs, mode, { signal: controller.signal });
         } catch (error) {
             if (controller.signal.aborted) return;
-            contentEl.html(`<div class="blai-diff-empty">文本比较失败：${escapeHtml(error.message)}</div>`);
+            contentEl.html(`${radarHtml}<div class="blai-diff-empty">文本比较失败：${escapeHtml(error.message)}</div>`);
             return;
         } finally {
             if (comparisonController === controller) comparisonController = null;
@@ -387,7 +431,7 @@ export function bindDiffEvents() {
         const notice = omitVariableUpdates(msg.mes) !== omitVariableUpdates(meta.programMes)
             ? '<div class="blai-diff-empty">当前消息与记录的 Veridis 结果不同；下方展示记录的净化阶段。</div>' : '';
         const empty = '<div class="blai-diff-empty">当前消息未触发差异。</div>';
-        contentEl.html(notice + (mode === 'full'
+        contentEl.html(radarHtml + notice + (mode === 'full'
             ? `<div class="blai-diff-full-text">${rendered.join('') || empty}</div>`
             : rendered.join('<hr class="blai-diff-divider">') || empty));
     }

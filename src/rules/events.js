@@ -6,7 +6,8 @@ import { extensionName } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
 import { refreshDiffViewer } from '../diff/state.js';
 import { markRulesDataDirty, rulesUiState } from './state.js';
-import { buildRuleActivationConfirmMessage, getRuleActivationWarning, isRuleActivationWarningEnabled, normalizeRuleActivationSafety, parseInputToWords } from './model.js';
+import { applyGovernanceToSubRule, buildRuleActivationConfirmMessage, getRuleActivationWarning, isRuleActivationWarningEnabled, normalizeRuleActivationSafety, parseInputToWords, parseProtectWordsInput } from './model.js';
+import { mergeFlavorWorkshopRulePack } from '../governance/flavorPresets.js';
 import { validateRegexTargetInput } from './regex.js';
 import { buildPresetEntry, deepClone, getCurrentPresetAiRewriteSettings, getPresetAiRewriteSettings, getPresetRules } from '../presets/model.js';
 import { showRiskConfirmModal, showRiskInfoModal, showToast } from '../ui/notifications.js';
@@ -512,6 +513,21 @@ export function bindRuleEvents() {
     $(document).off('change', '.batch-item-checkbox').on('change', '.batch-item-checkbox', () => syncBatchSelectionStateFromDom(extension_settings[extensionName].rules || []));
 
     $(document).off('click', '#blai-open-new-rule-btn').on('click', '#blai-open-new-rule-btn', () => openEditModal(-1));
+    $(document).off('click', '#blai-import-flavor-pack-btn').on('click', '#blai-import-flavor-pack-btn', () => {
+        const currentRules = extension_settings[extensionName].rules || [];
+        const { nextRules, addedGroups, skippedGroups } = mergeFlavorWorkshopRulePack(currentRules);
+        if (addedGroups === 0) {
+            showToast('滤味工坊精选规则包已在当前规则集中，无需重复导入。');
+            return;
+        }
+        extension_settings[extensionName].rules = nextRules;
+        markRulesDataDirty();
+        saveSettingsDebounced();
+        renderTags();
+        window.setTimeout(() => focusLatestRuleCard(), 60);
+        const skipNote = skippedGroups > 0 ? `（已跳过 ${skippedGroups} 组同名规则）` : '';
+        showToast(`已导入 ${addedGroups} 组滤味工坊精选规则${skipNote}`);
+    });
     $(document).off('click keydown', '.blai-rule-risk-indicator').on('click keydown', '.blai-rule-risk-indicator', function(event) {
         if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
@@ -651,6 +667,10 @@ export function bindRuleEvents() {
         applySubruleRewriteModeUI();
     });
 
+    $(document).off('change', '#blai-modal-sub-density-enabled').on('change', '#blai-modal-sub-density-enabled', function() {
+        $('#blai-modal-sub-density-inputs').prop('hidden', !$(this).prop('checked'));
+    });
+
     $(document).off('input', '#blai-modal-sub-target').on('input', '#blai-modal-sub-target', () => {
         if ($('#blai-modal-sub-mode').val() === 'regex') validateRegexTargetField();
     });
@@ -722,6 +742,18 @@ export function bindRuleEvents() {
             aiPromptTemplate: rewriteMode === 'ai' ? aiPromptTemplate : '',
             enabled: previousSubRule?.enabled !== false,
         };
+        applyGovernanceToSubRule(subRule, {
+            channel: String($('#blai-modal-sub-channel').val() || 'both'),
+            pickStrategy: String($('#blai-modal-sub-pick-strategy').val() || 'random'),
+            skipDialogue: $('#blai-modal-sub-skip-dialogue').prop('checked') === true,
+            clauseSurgery: $('#blai-modal-sub-clause-surgery').prop('checked') === true,
+            protectWords: parseProtectWordsInput($('#blai-modal-sub-protect-words').val()),
+            densityGate: {
+                enabled: $('#blai-modal-sub-density-enabled').prop('checked') === true,
+                minFloorHits: Number($('#blai-modal-sub-density-min').val()),
+                keepFirst: Number($('#blai-modal-sub-density-keep').val()),
+            },
+        });
 
         if (rulesUiState.currentSubruleEditIndex === -1) {
             rulesUiState.currentEditingSubrules.push(subRule);

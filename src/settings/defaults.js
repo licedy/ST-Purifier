@@ -346,6 +346,7 @@ export const defaultSettings = {
     diffFontScale: 1,
     logLevel: 2,  // 0=off, 1=error, 2=warn(default), 3=info, 4=debug
     skipUserMessages: false,
+    promptChannelEnabled: true,
     showComposerAiRewriteButton: false,
     shujukuAutoProgramRewriteEnabled: false,
     zhVariantCompatEnabled: false,
