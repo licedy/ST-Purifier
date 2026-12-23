@@ -3,7 +3,8 @@ import { getAppContext } from '../host/appContext.js';
 import { programRuntimeState } from './state.js';
 import { logger } from '../log.js';
 import { buildSimpleWildcardPattern, compileRegexTarget } from './regex.js';
-import { collectMvuStatusPlaceholderRanges, mergeScopeTagsWithBuiltins } from '../scope/model.js';
+import { collectMvuStatusPlaceholderRanges } from '../scope/model.js';
+import { resolveTwoLevelScopePlan } from '../scope/slicer.js';
 import { buildChineseVariantPattern, getChineseTextVariantLengths } from '../zh/conversion.js';
 import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
 
@@ -462,72 +463,43 @@ export function countProcessorMatches(originalText, processors = []) {
     return hitCount;
 }
 
-function getEnabledScopeTagsForSettings(settings = {}) {
-    const scopeTags = mergeScopeTagsWithBuiltins(
-        settings?.scopeTags,
-        settings?.scopeTagBuiltinDismissed
-    );
-    return scopeTags.filter((tag) => tag.enabled !== false);
+function buildScopePlanOptionsForSettings(settings = {}, options = {}) {
+    const hasExplicitZh = Object.prototype.hasOwnProperty.call(options, 'useZhVariantCompat');
+    const useZhVariantCompat = hasExplicitZh
+        ? options.useZhVariantCompat === true
+        : (settings?.zhVariantCompatEnabled === true && isZhDictionaryReady(settings));
+    const zhVariantOptions = options.zhVariantOptions || getZhVariantCompatOptions(settings);
+    const isStreamingFrame = Boolean(options.streamingChoices);
+    return {
+        wholeText: options.wholeText === true,
+        useZhVariantCompat,
+        zhVariantOptions,
+        allowUnclosedTarget: options.allowUnclosedTarget ?? isStreamingFrame,
+        allowUnclosedProtected: options.allowUnclosedProtected ?? isStreamingFrame,
+    };
 }
 
-function getScopeTagModeForSettings(settings = {}) {
-    return settings?.scopeTagMode === 'cleanse-inside' ? 'cleanse-inside' : 'protect';
-}
-
-export function countScopedProcessorMatches(originalText, processors = [], settings = {}) {
+export function countScopedProcessorMatches(originalText, processors = [], settings = {}, options = {}) {
     if (typeof originalText !== 'string' || !originalText) return 0;
 
-    const scopeTags = getEnabledScopeTagsForSettings(settings);
-    const shouldCleanseInside = getScopeTagModeForSettings(settings) === 'cleanse-inside';
-    if (scopeTags.length === 0) {
-        return shouldCleanseInside ? 0 : countProcessorMatches(originalText, processors);
-    }
+    const plan = resolveTwoLevelScopePlan(
+        originalText,
+        settings,
+        buildScopePlanOptionsForSettings(settings, options),
+    );
+    if (plan.editableRanges.length === 0) return 0;
 
     let hitCount = 0;
-    let cursor = 0;
-    const countRange = (start, end) => {
-        if (end > start) hitCount += countProcessorMatches(originalText.slice(start, end), processors);
-    };
-
-    while (cursor < originalText.length) {
-        const nextMatch = findNextScopeTagMatch(originalText, cursor, scopeTags);
-        if (!nextMatch) {
-            if (!shouldCleanseInside) countRange(cursor, originalText.length);
-            break;
+    for (const range of plan.editableRanges) {
+        if (range.end > range.start) {
+            hitCount += countProcessorMatches(originalText.slice(range.start, range.end), processors);
         }
-
-        const { index, scopeTag } = nextMatch;
-        if (!shouldCleanseInside) countRange(cursor, index);
-
-        const tagBodyStart = index + scopeTag.startTag.length;
-        const endIndex = originalText.indexOf(scopeTag.endTag, tagBodyStart);
-        if (endIndex < 0) {
-            if (!shouldCleanseInside) countRange(tagBodyStart, originalText.length);
-            break;
-        }
-
-        if (shouldCleanseInside) countRange(tagBodyStart, endIndex);
-        cursor = endIndex + scopeTag.endTag.length;
     }
-
     return hitCount;
 }
 
-function findNextScopeTagMatch(text, fromIndex, scopeTags) {
-    let nextMatch = null;
-    for (const scopeTag of scopeTags) {
-        const startIndex = text.indexOf(scopeTag.startTag, fromIndex);
-        if (startIndex < 0) continue;
-        if (!nextMatch || startIndex < nextMatch.index || (startIndex === nextMatch.index && scopeTag.startTag.length > nextMatch.scopeTag.startTag.length)) {
-            nextMatch = { index: startIndex, scopeTag };
-        }
-    }
-    return nextMatch;
-}
-
 /**
- * 对消息文本应用“范围标签模式 + 规则替换”。
- * protect 模式保留标签内文本，cleanse-inside 模式仅净化标签内文本。
+ * 对消息文本应用“两级嵌套作用域（一级目标正文提取 + 二级子标签与美化正则剥离）+ 规则替换”。
  * @param {string} originalText 原始文本。
  * @param {object} [options={}] 替换选项。
  * @returns {string} 替换后的文本。
@@ -543,10 +515,6 @@ export function applyScopedReplacementsWithTrackedRanges(originalText, ranges = 
 
     const { extension_settings } = getAppContext();
     const scopeSettings = options.scopeSettings ?? (extension_settings?.[extensionName] || {});
-    const scopeTags = getEnabledScopeTagsForSettings(scopeSettings);
-    if (getScopeTagModeForSettings(scopeSettings) === 'cleanse-inside' && scopeTags.length === 0) {
-        return { text: originalText, ranges: [...ranges], valid: true };
-    }
     const processors = buildProcessors();
     return applyScopedCompiledReplacementsWithTrackedRanges(
         originalText,
@@ -576,8 +544,12 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
         && range.end <= source.length);
     if (!source || !valid) return { text: source, ranges: [...ranges], valid };
 
-    const scopeTags = getEnabledScopeTagsForSettings(scopeSettings);
-    const shouldCleanseInside = getScopeTagModeForSettings(scopeSettings) === 'cleanse-inside';
+    const plan = resolveTwoLevelScopePlan(
+        source,
+        scopeSettings,
+        buildScopePlanOptionsForSettings(scopeSettings, options),
+    );
+
     const transformRange = (start, end, shouldTransform) => {
         const localRanges = [];
         for (const range of ranges) {
@@ -589,7 +561,6 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
             localRanges.push({ ...range, start: range.start - start, end: range.end - start });
         }
         const segment = source.slice(start, end);
-        // Keep normal full-message scope parsing; only replacement matches are protected.
         const localOptions = options.protectedRanges ? {
             ...options,
             scopeStart: start,
@@ -612,8 +583,9 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
 
     let output = '';
     let cursor = 0;
-    let trackedRanges = [];
+    const trackedRanges = [];
     const appendRange = (start, end, shouldTransform) => {
+        if (end <= start) return;
         const result = transformRange(start, end, shouldTransform);
         const outputStart = output.length;
         output += result.text;
@@ -624,41 +596,30 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
         })));
     };
 
-    if (scopeTags.length === 0) {
-        appendRange(0, source.length, !shouldCleanseInside);
+    if (plan.editableRanges.length === 0) {
+        appendRange(0, source.length, false);
+        if (trackedRanges.length !== ranges.length) valid = false;
         return { text: output, ranges: trackedRanges, valid };
     }
 
-    while (cursor < source.length) {
-        const nextMatch = findNextScopeTagMatch(source, cursor, scopeTags);
-        if (!nextMatch) {
-            appendRange(cursor, source.length, !shouldCleanseInside);
-            break;
+    for (const editable of plan.editableRanges) {
+        if (editable.start > cursor) {
+            appendRange(cursor, editable.start, false);
         }
-
-        const { index, scopeTag } = nextMatch;
-        if (index > cursor) {
-            appendRange(cursor, index, !shouldCleanseInside);
+        if (editable.end > editable.start) {
+            appendRange(editable.start, editable.end, true);
         }
-
-        const tagBodyStart = index + scopeTag.startTag.length;
-        const endIndex = source.indexOf(scopeTag.endTag, tagBodyStart);
-        if (endIndex < 0) {
-            if (shouldCleanseInside) {
-                appendRange(index, source.length, false);
-                break;
-            }
-            appendRange(index, tagBodyStart, false);
-            cursor = tagBodyStart;
-            continue;
-        }
-
-        appendRange(index, tagBodyStart, false);
-        appendRange(tagBodyStart, endIndex, shouldCleanseInside);
-        appendRange(endIndex, endIndex + scopeTag.endTag.length, false);
-        cursor = endIndex + scopeTag.endTag.length;
+        cursor = editable.end;
+    }
+    if (cursor < source.length) {
+        appendRange(cursor, source.length, false);
     }
 
-    if (trackedRanges.length !== ranges.length) valid = false;
+    // Handle zero-length tracked ranges located exactly on slice boundaries or EOF.
+    if (trackedRanges.length !== ranges.length && ranges.some((range) => range.start === range.end)) {
+        valid = false;
+    } else if (trackedRanges.length !== ranges.length) {
+        valid = false;
+    }
     return { text: output, ranges: trackedRanges, valid };
 }

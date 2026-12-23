@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>净化工坊 - 插件发布说明页</title>
+  <meta name="description" content="面向 SillyTavern / TauriTavern 的纯原生统一文本治理与净化工坊扩展插件" />
+  <meta property="og:title" content="净化工坊 - 插件发布说明页" />
+  <meta property="og:description" content="面向 SillyTavern / TauriTavern 的纯原生统一文本治理与净化工坊扩展插件" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1f2328;
+      --muted: #59636e;
+      --border: #d0d7de;
+      --accent: #2f6fed;
+      --tag-bg: #eef4ff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --card: #161b22;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --border: #30363d;
+        --accent: #58a6ff;
+        --tag-bg: #1f2937;
+      }
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    main {
+      max-width: 680px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 28px 24px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+    }
+    h1 {
+      font-size: 1.35rem;
+      margin: 0;
+      font-weight: 600;
+    }
+    .version {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.875rem;
+      color: var(--accent);
+      background: var(--tag-bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 8px;
+    }
+    h2 {
+      font-size: 1rem;
+      margin: 20px 0 8px;
+      font-weight: 600;
+    }
+    p {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    ul {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    li + li {
+      margin-top: 6px;
+    }
+    footer {
+      margin-top: 24px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1 id="plugin-name">净化工坊</h1>
+      <span class="version" id="plugin-version">v4.0.0</span>
+    </header>
+
+    <section>
+      <h2>插件简介</h2>
+      <p>
+        面向 SillyTavern 与 TauriTavern（桌面端 / 移动端 WebView）的纯原生 ES Module 统一文本治理扩展插件，免编译直接加载生效。融合屏蔽词净化改写、两级嵌套标签作用域筛选与去 AI 味滤味引擎。本页面仅作为开发环境极简静态发布说明页，不包含任何插件运行逻辑。
+      </p>
+    </section>
+
+    <section>
+      <h2>最近更新记录</h2>
+      <ul>
+        <li><strong>4.0.0（2026-12-23）</strong>：完成仓库二改初始化，正式定名“净化工坊”；建立 <code>DEV_RULES.md</code> 开发总规则（明确两级嵌套标签作用域与统一四步文本治理内核）；清洗旧文档并重置更新日志；上线零依赖极简预览台。</li>
+      </ul>
+    </section>
+
+    <footer>
+      加载入口：<code>manifest.json</code> → <code>index.js</code> / <code>style.css</code>（纯原生免构建）
+    </footer>
+  </main>
+</body>
+</html>

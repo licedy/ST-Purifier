@@ -11,21 +11,37 @@ import {
     getDeepCleanItemAiScopeSettings,
 } from './scan.js';
 
+function isDeepCleanMessageItem(item) {
+    return item?.kind === 'user-message' || item?.kind === 'assistant-swipe';
+}
+
 function getProgramScopeSettings(input) {
     const semantics = input.processingSemantics || {};
     return {
+        targetScopeTags: semantics.targetScopeTags || [],
         scopeTags: semantics.scopeTags || [],
+        scopeExcludePatterns: semantics.scopeExcludePatterns || [],
         scopeTagBuiltinDismissed: semantics.scopeTagBuiltinDismissed || [],
         scopeTagMode: semantics.scopeTagMode || 'protect',
+        twoLevelScopeMigrated: semantics.twoLevelScopeMigrated,
+        zhVariantCompatEnabled: semantics.zhVariantCompatEnabled === true,
+        zhVariantCompatOptions: semantics.zhVariantCompatOptions || {},
     };
 }
 
 export function buildDeepCleanProgramExecution(input, item, compiledSemantics, sourceText, ranges = []) {
+    const semantics = input.processingSemantics || {};
     return applyScopedCompiledReplacementsWithTrackedRanges(
         String(sourceText || ''),
         compiledSemantics.programProcessors,
         getProgramScopeSettings(input),
         ranges,
+        {
+            wholeText: !isDeepCleanMessageItem(item),
+            useZhVariantCompat: semantics.zhVariantCompatEnabled === true
+                && semantics.zhVariantDictionaryReady === true,
+            zhVariantOptions: semantics.zhVariantCompatOptions || {},
+        },
     );
 }
 
@@ -57,6 +73,7 @@ export function processDeepCleanProgramCandidates(input, contentItems, scanResul
 
         const settings = createDeepCleanMatcherSettings(input);
         const aiSettings = getDeepCleanItemAiScopeSettings(input, item);
+        const messageScoped = isDeepCleanMessageItem(item);
         const matches = item.aiEligible === true
             ? collectDeepCleanAiMatches(input, item, compiledSemantics, settings)
             : [];
@@ -65,9 +82,14 @@ export function processDeepCleanProgramCandidates(input, contentItems, scanResul
             matches,
             settings,
             aiSettings,
-            { createId: (targetIndex) => `item-${itemIndex}-hit-${targetIndex + 1}` },
+            {
+                messageScoped,
+                createId: (targetIndex) => `item-${itemIndex}-hit-${targetIndex + 1}`,
+            },
         );
-        const resolved = resolveRewriteTrackedRanges(originalText, originalRewriteItems, aiSettings);
+        const resolved = resolveRewriteTrackedRanges(originalText, originalRewriteItems, aiSettings, {
+            settings: messageScoped ? settings : { ...settings, targetScopeTags: [] },
+        });
         if (!resolved.valid) {
             throw new Error(`Deep Clean Original AI target identity is invalid: ${resolved.failedItemId}`);
         }

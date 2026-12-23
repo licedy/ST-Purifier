@@ -246,9 +246,12 @@ function frozenRunInput(selection, settings) {
         personaKeys: [...selection.personaKeys],
         worldBookKeys: [...selection.worldBookKeys],
         processingSemantics: {
+            targetScopeTags: structuredClone(settings.targetScopeTags || []),
             scopeTags: structuredClone(settings.scopeTags || []),
+            scopeExcludePatterns: structuredClone(settings.scopeExcludePatterns || []),
             scopeTagBuiltinDismissed: structuredClone(settings.scopeTagBuiltinDismissed || []),
             scopeTagMode: settings.scopeTagMode === 'cleanse-inside' ? 'cleanse-inside' : 'protect',
+            twoLevelScopeMigrated: settings.twoLevelScopeMigrated,
             zhVariantCompatEnabled: settings.zhVariantCompatEnabled === true,
             zhVariantCompatOptions: structuredClone(getZhVariantCompatOptions(settings)),
             zhVariantDictionaryReady: isZhDictionaryRuntimeReady(),

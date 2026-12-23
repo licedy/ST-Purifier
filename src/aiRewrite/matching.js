@@ -9,19 +9,44 @@ import { splitTextRangeIntoSentences as splitEditableRangeIntoSentences } from '
 import { logger } from '../log.js';
 import { buildSimpleTargetPattern, buildTargetLiteralPattern, pickReplacement, resolveProcessorReplacement } from '../rules/engine.js';
 import { compileRegexTarget } from '../rules/regex.js';
-import { collectMvuStatusPlaceholderRanges, normalizeOptionalXmlTagNameInput } from '../scope/model.js';
+import { getEnabledTargetScopeTags, normalizeOptionalXmlTagNameInput } from '../scope/model.js';
+import { collectAttributedTagRanges, resolveTwoLevelScopePlan } from '../scope/slicer.js';
 import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
 import { collectXmlCommentRanges, maskXmlCommentRanges } from './commentProtection.js';
-import { collectScopeRanges } from './planning.js';
 import { collectVariableUpdateRanges, omitVariableUpdates } from '../text/variableUpdates.js';
 
-export function getAiXmlScopeTag(aiSettings) {
+export function getAiXmlScopeTag(aiSettings, settings = null) {
+    if (aiSettings?.forceWholeMessage === true) {
+        return {
+            wholeMessage: true,
+            tagName: '',
+            tagNames: [],
+            startTag: '',
+            endTag: '',
+            fromTargetScopeTags: false,
+        };
+    }
+    const targetTags = getEnabledTargetScopeTags(settings?.targetScopeTags !== undefined ? settings : aiSettings);
+    if (targetTags.length > 0) {
+        const tagNames = targetTags.map((tag) => tag.tagName);
+        const primary = tagNames[0];
+        return {
+            wholeMessage: false,
+            tagName: primary,
+            tagNames,
+            startTag: `<${primary}>`,
+            endTag: `</${primary}>`,
+            fromTargetScopeTags: true,
+        };
+    }
     const tagName = normalizeOptionalXmlTagNameInput(aiSettings?.xmlScopeTag, 'content');
     return {
         wholeMessage: tagName === '',
         tagName,
+        tagNames: tagName ? [tagName] : [],
         startTag: tagName ? `<${tagName}>` : '',
         endTag: tagName ? `</${tagName}>` : '',
+        fromTargetScopeTags: false,
     };
 }
 
@@ -29,55 +54,42 @@ export function escapeRegExp(value = '') {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function collectAiXmlScopeSegments(text, aiSettings, { includeEmpty = false } = {}) {
+export function collectAiXmlScopeSegments(text, aiSettings, { includeEmpty = false, settings = null } = {}) {
     const source = String(text || '');
+    if (!source) return [];
     const commentRanges = [
         ...collectVariableUpdateRanges(source),
         ...(aiSettings?.protectXmlComments === true ? collectXmlCommentRanges(source) : []),
     ].sort((a, b) => a.start - b.start);
     const searchSource = commentRanges.length > 0 ? maskXmlCommentRanges(source, commentRanges) : source;
-    const { wholeMessage, tagName } = getAiXmlScopeTag(aiSettings);
-    if (wholeMessage) {
-        return source.length > 0 ? [{
+    const { wholeMessage, tagNames } = getAiXmlScopeTag(aiSettings, settings);
+    if (wholeMessage || tagNames.length === 0) {
+        return [{
             index: 0,
             start: 0,
             end: source.length,
             outerStart: 0,
             outerEnd: source.length,
-        }] : [];
-    }
-    const escapedTagName = escapeRegExp(tagName);
-    const startRegex = new RegExp(`<\\s*${escapedTagName}(?:\\s+[^<>]*)?\\s*>`, 'giu');
-    const endRegex = new RegExp(`<\\s*/\\s*${escapedTagName}\\s*>`, 'giu');
-    const segments = [];
-    let startMatch;
-
-    while ((startMatch = startRegex.exec(searchSource)) !== null) {
-        const bodyStart = startRegex.lastIndex;
-        endRegex.lastIndex = bodyStart;
-
-        const endMatch = endRegex.exec(searchSource);
-        const endIndex = endMatch?.index ?? -1;
-        if (endIndex < 0) break;
-
-        if (includeEmpty || endIndex > bodyStart) {
-            segments.push({
-                index: segments.length,
-                start: bodyStart,
-                end: endIndex,
-                outerStart: startMatch.index,
-                outerEnd: endRegex.lastIndex,
-            });
-        }
-        startRegex.lastIndex = endRegex.lastIndex;
+            tagName: '',
+        }];
     }
 
-    return segments;
+    return collectAttributedTagRanges(searchSource, tagNames, {
+        includeSelfClosing: false,
+        includeEmpty,
+    }).map((range, index) => ({
+        index,
+        start: range.bodyStart,
+        end: range.bodyEnd,
+        outerStart: range.outerStart,
+        outerEnd: range.outerEnd,
+        tagName: range.tagName,
+    }));
 }
 
-export function getAiXmlScopedRequestText(text, aiSettings) {
+export function getAiXmlScopedRequestText(text, aiSettings, options = {}) {
     const source = String(text || '');
-    const segments = collectAiXmlScopeSegments(source, aiSettings);
+    const segments = collectAiXmlScopeSegments(source, aiSettings, options);
     if (segments.length === 0) return omitVariableUpdates(source);
     return segments
         .map((segment) => omitVariableUpdates(source.slice(segment.outerStart, segment.outerEnd)))
@@ -90,18 +102,6 @@ function rangeOverlaps(aStart, aEnd, bStart, bEnd) {
 
 function rangeOverlapsAny(start, end, ranges) {
     return ranges.some((range) => rangeOverlaps(start, end, range.start, range.end));
-}
-
-function intersectRanges(leftRanges, rightRanges) {
-    const intersections = [];
-    for (const left of leftRanges) {
-        for (const right of rightRanges) {
-            const start = Math.max(left.start, right.start);
-            const end = Math.min(left.end, right.end);
-            if (start < end) intersections.push({ start, end });
-        }
-    }
-    return intersections.sort((left, right) => left.start - right.start || left.end - right.end);
 }
 
 function subtractRanges(sourceRanges, excludedRanges) {
@@ -215,43 +215,55 @@ export function compileAiMatchers(settings, options = {}) {
     return matchers;
 }
 
-export function collectAiMatches(text, settings, aiSettings, options = {}) {
+function resolveAiTwoLevelPlan(text, settings = {}, aiSettings = {}, options = {}) {
     const source = String(text || '');
-    const messageScoped = options.messageScoped !== false;
-    const segments = messageScoped
-        ? collectAiXmlScopeSegments(source, aiSettings)
-        : (source.length > 0 ? [{ index: 0, start: 0, end: source.length, outerStart: 0, outerEnd: source.length }] : []);
-    if (segments.length === 0) return [];
+    if (!source) return { targetSegments: [], editableRanges: [] };
+
+    const messageScoped = options.messageScoped !== false && aiSettings?.forceWholeMessage !== true;
     const codeRanges = collectCodeRanges(source);
-    const placeholderRanges = collectMvuStatusPlaceholderRanges(source);
     const commentRanges = [
         ...collectVariableUpdateRanges(source),
-        ...(aiSettings.protectXmlComments === true ? collectXmlCommentRanges(source) : []),
+        ...(aiSettings?.protectXmlComments === true ? collectXmlCommentRanges(source) : []),
     ].sort((a, b) => a.start - b.start);
     const scopeScanText = commentRanges.length > 0 ? maskXmlCommentRanges(source, commentRanges) : source;
-    const scopeRanges = collectScopeRanges(scopeScanText, settings);
-    const scopeTagMode = settings.scopeTagMode === 'cleanse-inside' ? 'cleanse-inside' : 'protect';
-    const isAllowedByScope = (start, end) => {
-        if (scopeTagMode === 'cleanse-inside') {
-            return scopeRanges.some((range) => start >= range.bodyStart && end <= range.bodyEnd);
-        }
-        return !rangeOverlapsAny(start, end, scopeRanges);
-    };
+    const hasExplicitZh = Object.hasOwn(options, 'useZhVariantCompat');
+    const useZhVariantCompat = hasExplicitZh
+        ? options.useZhVariantCompat === true
+        : (settings?.zhVariantCompatEnabled === true && isZhDictionaryReady(settings));
+    const zhVariantOptions = options.zhVariantOptions || getZhVariantCompatOptions(settings);
+    const effectiveSettings = settings?.targetScopeTags !== undefined
+        ? settings
+        : { ...settings, targetScopeTags: aiSettings?.targetScopeTags || [] };
+
+    return resolveTwoLevelScopePlan(source, effectiveSettings, {
+        scanText: scopeScanText,
+        wholeText: !messageScoped,
+        fallbackXmlScopeTag: aiSettings?.xmlScopeTag ?? 'content',
+        useZhVariantCompat,
+        zhVariantOptions,
+        extraExcludedRanges: [...codeRanges, ...commentRanges],
+    });
+}
+
+export function collectAiMatches(text, settings, aiSettings, options = {}) {
+    const source = String(text || '');
+    const plan = resolveAiTwoLevelPlan(source, settings, aiSettings, options);
+    if (plan.editableRanges.length === 0) return [];
     const matches = [];
 
     const matchers = Array.isArray(options.compiledMatchers)
         ? options.compiledMatchers
         : compileAiMatchers(settings, options);
     for (const matcher of matchers) {
-        for (const segment of segments) {
-            matcher.regex.lastIndex = segment.start;
+        for (const editableRange of plan.editableRanges) {
+            matcher.regex.lastIndex = editableRange.start;
             let match;
             while ((match = matcher.regex.exec(source)) !== null) {
                 const matchedText = String(match[0] || '');
                 const start = match.index;
                 const end = start + matchedText.length;
-                if (start >= segment.end) break;
-                if (end > segment.end) {
+                if (start >= editableRange.end) break;
+                if (end > editableRange.end) {
                     if (matchedText.length === 0) matcher.regex.lastIndex += 1;
                     continue;
                 }
@@ -259,19 +271,14 @@ export function collectAiMatches(text, settings, aiSettings, options = {}) {
                     matcher.regex.lastIndex += 1;
                     continue;
                 }
-                if (isAllowedByScope(start, end)
-                    && !rangeOverlapsAny(start, end, placeholderRanges)
-                    && !rangeOverlapsAny(start, end, codeRanges)
-                    && !rangeOverlapsAny(start, end, commentRanges)) {
-                    matches.push({
-                        ...matcher,
-                        matchedText,
-                        captures: match.slice(1),
-                        groups: match.groups && typeof match.groups === 'object' ? { ...match.groups } : null,
-                        start,
-                        end,
-                    });
-                }
+                matches.push({
+                    ...matcher,
+                    matchedText,
+                    captures: match.slice(1),
+                    groups: match.groups && typeof match.groups === 'object' ? { ...match.groups } : null,
+                    start,
+                    end,
+                });
             }
         }
     }
@@ -328,29 +335,8 @@ export function applyAiProgramFallbackMatches(text, matches = []) {
     return output;
 }
 
-function collectEditableRanges(text, settings, aiSettings) {
-    const source = String(text || '');
-    const xmlSegments = collectAiXmlScopeSegments(source, aiSettings);
-    if (xmlSegments.length === 0) return [];
-
-    const commentRanges = [
-        ...collectVariableUpdateRanges(source),
-        ...(aiSettings?.protectXmlComments === true ? collectXmlCommentRanges(source) : []),
-    ].sort((a, b) => a.start - b.start);
-    const scopeScanText = commentRanges.length > 0 ? maskXmlCommentRanges(source, commentRanges) : source;
-    const scopeRanges = collectScopeRanges(scopeScanText, settings);
-    const scopeTagMode = settings?.scopeTagMode === 'cleanse-inside' ? 'cleanse-inside' : 'protect';
-    const xmlBodies = xmlSegments.map((segment) => ({ start: segment.start, end: segment.end }));
-    const scopeEditable = scopeTagMode === 'cleanse-inside'
-        ? intersectRanges(xmlBodies, scopeRanges.map((range) => ({ start: range.bodyStart, end: range.bodyEnd })))
-        : subtractRanges(xmlBodies, scopeRanges.map((range) => ({ start: range.start, end: range.end })));
-    const editable = subtractRanges(scopeEditable, [
-        ...collectMvuStatusPlaceholderRanges(source),
-        ...collectCodeRanges(source),
-        ...commentRanges,
-    ]);
-
-    return editable;
+function collectEditableRanges(text, settings, aiSettings, options = {}) {
+    return resolveAiTwoLevelPlan(text, settings, aiSettings, options).editableRanges;
 }
 
 function addDelimitedSentenceWrappers(text, range, open, close, wrappers) {
@@ -505,8 +491,8 @@ function copyRawOccurrence(match, sentenceStart, sourceText, options) {
 export function buildRewriteItems(text, matches, settings, aiSettings, options = {}) {
     const source = String(text || '');
     if (!Array.isArray(matches) || matches.length === 0) return [];
-    const segments = collectAiXmlScopeSegments(source, aiSettings);
-    const editableRanges = collectEditableRanges(source, settings, aiSettings);
+    const segments = collectAiXmlScopeSegments(source, aiSettings, { settings });
+    const editableRanges = collectEditableRanges(source, settings, aiSettings, options);
     const targets = [];
 
     for (const match of matches) {
@@ -546,9 +532,9 @@ function isValidTrackedRange(range, sourceLength) {
         && range.end <= sourceLength;
 }
 
-export function resolveRewriteTrackedRanges(sourceText, items, aiSettings) {
+export function resolveRewriteTrackedRanges(sourceText, items, aiSettings, options = {}) {
     const source = String(sourceText || '');
-    const segments = collectAiXmlScopeSegments(source, aiSettings);
+    const segments = collectAiXmlScopeSegments(source, aiSettings, options);
     const ranges = [];
 
     for (const item of Array.isArray(items) ? items : []) {
@@ -639,13 +625,13 @@ export function countMatchedAiRules(matches = []) {
     return new Set(matches.map(match => `${match.ruleIndex}:${match.subRuleIndex}`)).size;
 }
 
-export function extractCurrentAiRewriteScope(text, aiSettings) {
+export function extractCurrentAiRewriteScope(text, aiSettings, options = {}) {
     const source = String(text || '');
-    const segments = collectAiXmlScopeSegments(source, aiSettings);
+    const segments = collectAiXmlScopeSegments(source, aiSettings, options);
     if (segments.length === 0) {
         return { ok: false, text: '', tailLength: source.length, reason: 'content-scope-missing' };
     }
-    const scopedText = getAiXmlScopedRequestText(source, aiSettings);
+    const scopedText = getAiXmlScopedRequestText(source, aiSettings, options);
     return {
         ok: true,
         text: scopedText,

@@ -23,9 +23,12 @@ function getFrozenPromptSettings(input) {
 function getPromptScopeSettings(input) {
     const semantics = input.processingSemantics || {};
     return {
+        targetScopeTags: semantics.targetScopeTags || [],
         scopeTags: semantics.scopeTags || [],
+        scopeExcludePatterns: semantics.scopeExcludePatterns || [],
         scopeTagBuiltinDismissed: semantics.scopeTagBuiltinDismissed || [],
         scopeTagMode: semantics.scopeTagMode === 'cleanse-inside' ? 'cleanse-inside' : 'protect',
+        twoLevelScopeMigrated: semantics.twoLevelScopeMigrated,
     };
 }
 

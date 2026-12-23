@@ -13,13 +13,20 @@ function categoryForItem(item) {
     return 'Character';
 }
 
+function isDeepCleanMessageItem(item) {
+    return item?.kind === 'user-message' || item?.kind === 'assistant-swipe';
+}
+
 export function createDeepCleanMatcherSettings(input) {
     const semantics = input.processingSemantics || {};
     return {
         rules: getPresetRules(input.preset),
+        targetScopeTags: semantics.targetScopeTags || [],
         scopeTags: semantics.scopeTags || [],
+        scopeExcludePatterns: semantics.scopeExcludePatterns || [],
         scopeTagBuiltinDismissed: semantics.scopeTagBuiltinDismissed || [],
         scopeTagMode: semantics.scopeTagMode || 'protect',
+        twoLevelScopeMigrated: semantics.twoLevelScopeMigrated,
         zhVariantCompatEnabled: semantics.zhVariantCompatEnabled === true,
         zhVariantCompatOptions: semantics.zhVariantCompatOptions || {},
     };
@@ -29,9 +36,12 @@ function getMessageAiSettings(input) {
     const semantics = input.processingSemantics || {};
     const configuredTag = String(semantics.aiXmlScopeTag || '').trim();
     const bodyTag = configuredTag || 'content';
+    const wholeMessage = input.messageAiScope === 'whole-message';
     return {
         protectXmlComments: semantics.aiProtectXmlComments === true,
-        xmlScopeTag: input.messageAiScope === 'whole-message' ? '' : bodyTag,
+        xmlScopeTag: wholeMessage ? '' : bodyTag,
+        targetScopeTags: wholeMessage ? [] : (semantics.targetScopeTags || []),
+        forceWholeMessage: wholeMessage,
     };
 }
 
@@ -39,12 +49,13 @@ function getNonMessageAiSettings(input) {
     return {
         protectXmlComments: input.processingSemantics?.aiProtectXmlComments === true,
         xmlScopeTag: '',
+        targetScopeTags: [],
+        forceWholeMessage: true,
     };
 }
 
 export function getDeepCleanItemAiScopeSettings(input, item) {
-    const isMessage = item?.kind === 'user-message' || item?.kind === 'assistant-swipe';
-    return isMessage ? getMessageAiSettings(input) : getNonMessageAiSettings(input);
+    return isDeepCleanMessageItem(item) ? getMessageAiSettings(input) : getNonMessageAiSettings(input);
 }
 
 export function collectDeepCleanAiMatches(input, item, compiledSemantics, settings = createDeepCleanMatcherSettings(input)) {
@@ -59,7 +70,7 @@ export function collectDeepCleanAiMatches(input, item, compiledSemantics, settin
         String(item?.originalText || ''),
         settings,
         getDeepCleanItemAiScopeSettings(input, item),
-        { ...matcherOptions, messageScoped: item?.kind === 'user-message' || item?.kind === 'assistant-swipe' },
+        { ...matcherOptions, messageScoped: isDeepCleanMessageItem(item) },
     );
 }
 
@@ -89,7 +100,10 @@ export async function scanDeepCleanContentItems(input, contentItems, options = {
             const item = items[itemIndex];
             const source = String(item?.originalText || '');
             const programHits = item?.programEligible === true
-                ? countScopedProcessorMatches(source, processors, settings)
+                ? countScopedProcessorMatches(source, processors, settings, {
+                    ...matcherOptions,
+                    wholeText: !isDeepCleanMessageItem(item),
+                })
                 : 0;
             const scanAiRules = (input.processingMode === 'program' && item?.programEligible === true)
                 || (input.processingMode === 'program-ai' && item?.aiEligible === true);

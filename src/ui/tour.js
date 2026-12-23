@@ -15,7 +15,7 @@ function markGuidedTourSeen(kind) {
     const seen = extension_settings[extensionName].guidedTourSeen;
     if (kind === 'main') seen.main = true;
     else if (kind === 'deep-clean') seen.deepClean = true;
-    else throw new TypeError(`Unknown Veridis Rewrite guided tour: ${kind}`);
+    else throw new TypeError(`Unknown 净化工坊 guided tour: ${kind}`);
     saveSettingsDebounced();
 }
 
@@ -80,7 +80,7 @@ function deepCleanOptionsTourTarget() {
 function createThemedTourLayer() {
     const theme = document.getElementById('blai-purifier-popup')?.getAttribute('data-theme');
     if (!['auto', 'light', 'dark'].includes(theme)) {
-        throw new Error('Veridis Rewrite 主界面未提供有效主题，无法创建导览图层。');
+        throw new Error('净化工坊主界面未提供有效主题，无法创建导览图层。');
     }
     const layer = document.createElement('div');
     layer.id = 'blai-tour-layer';
@@ -115,27 +115,27 @@ function requiredTarget(step) {
 }
 
 const mainSteps = [
-    { title: 'Veridis Rewrite 的四个区域', badge: '基础', body: '首页用于管理规则集和规则；AI 页面配置模型改写；净化页面包含标签作用范围和深度净化；工具页面包含按需使用的附加功能。', target: activeNavigationTarget },
+    { title: '净化工坊的四个区域', badge: '基础', body: '首页用于管理规则集和规则；AI 页面配置模型改写；净化页面包含两级嵌套标签作用范围和深度净化；工具页面包含按需使用的本地诊断与附加功能。', target: activeNavigationTarget },
     { page: 'overview', title: '当前规则集', badge: '基础', body: '这里显示当前查看和使用的净化规则集。\n\n规则集中的规则可以在下方添加、编辑、启用或停用。', target: currentRulesetTourTarget },
-    { page: 'overview', title: '导入预设', badge: '基础', body: '可直接导入 AI 改写预设。预设可在帖子内下载，下载后在这里导入即可。', target: '[data-blai-click-proxy="#blai-preset-import"]' },
+    { page: 'overview', title: '导入预设', badge: '基础', body: '可直接导入净化与 AI 改写预设，下载后在这里导入即可。', target: '[data-blai-click-proxy="#blai-preset-import"]' },
     { page: 'overview', title: '编辑规则', badge: '基础', body: '「添加」用于建立新的规则组，现有规则显示在下方。\n\n顶部保存按钮保存当前规则集；搜索、批量编辑和反序排序用于规则管理。', target: ruleToolsTourTarget },
     { page: 'ai', title: 'AI 改写', badge: '按需', body: 'AI 页面包含 API、API Key、模型和「启用改写」设置。\n\n启用 AI 改写的规则会使用这里配置的连接和模型。', target: '#blai-ai-connection-title' },
     { page: 'ai', title: '其他生成参数', badge: '高级', body: '这里包含 Top P、Top K、Max Tokens、惩罚参数、重试、超时、单次条目和 Context 等生成与请求参数。\n\n它们分别控制采样范围、输出长度、请求行为和单次处理规模。', target: aiAdvancedGenerationTourTarget },
-    { page: 'clean', title: '标签作用范围', badge: '可选', body: '这个设置用于限制 XML 标签内容的净化范围。\n\n「保护特定标签」会排除启用标签中的内容；「净化特定标签」只处理启用标签中的内容。\n\n在「保护特定标签」模式下，如果没有启用任何标签，不会额外限制净化范围，普通内容会照常净化。', target: '#blai-clean-scope-title' },
+    { page: 'clean', title: '两级嵌套作用范围', badge: '核心', body: '支持两级嵌套正文精确切片，程序净化、流式过滤、AI 改写与深度净化共用同一作用域引擎。\n\n第一步「目标正文标签（白名单）」用于指定只处理哪些外层标签（如 <context>），未启用时默认处理整条消息。\n\n第二步「正文内部剥离保护（黑名单）」在目标正文内部同时跳过保护子标签（支持带属性与嵌套 HTML/XML）以及自定义美化块正则。', target: '#blai-clean-scope-title' },
     { page: 'clean', title: '深度净化', badge: '高级', body: '深度净化批量处理已有的角色、聊天分支、User 设定、世界书和相关数据。\n\n第一次打开深度净化时会显示独立导览。', target: deepCleanLaunchTourTarget },
-    { page: 'tools', title: '工具页', badge: '高级 / 按需', body: '这里包含预设绑定解析、反馈与诊断、输入框 AI 改写快捷键、净化结果楼层数、Shujuku 数据库自动净化和简繁转换 (OpenCC) 等附加功能。', target: toolsPageTourTarget },
-    { page: 'tools', title: '净化结果楼层数', badge: '按需', body: '这里设置可以查看多少个最近楼层的插件净化结果。\n\n例如设置为 5 条时，Veridis Rewrite 会保留最近 5 个可追踪楼层的净化结果供查看和审查。\n\n这个设置只控制净化结果的保留 / 查看范围，不会改变净化规则本身。', target: 'label[for="blai-diff-limit-input"]' },
-    { page: 'tools', title: '反馈与诊断', badge: '排查问题 / 提交反馈', body: '排查 AI 改写问题时，可在「AI 上下文」查看本次实际发送给 AI 的内容和返回结果；这些内容只在本地显示。\n\n提交匿名反馈前会先展示完整 JSON 预览，只有你选择的诊断附件会随反馈发送。', target: '.blai-tools-feedback-section' },
-    { title: 'Veridis Rewrite 界面导览完成', body: '首页用于管理规则集和规则；\nAI 页面配置 AI 改写；\n净化页面包含标签作用范围和深度净化；\n工具页面包含附加设置、净化结果、反馈与诊断以及第三方集成。', centered: true, finish: '完成导览' },
+    { page: 'tools', title: '工具页', badge: '高级 / 按需', body: '这里包含预设绑定解析、本地诊断中心、输入框 AI 改写快捷键、净化结果楼层数、Shujuku 数据库自动净化和简繁转换 (OpenCC) 等附加功能。', target: toolsPageTourTarget },
+    { page: 'tools', title: '净化结果楼层数', badge: '按需', body: '这里设置可以查看多少个最近楼层的插件净化结果。\n\n例如设置为 5 条时，净化工坊会保留最近 5 个可追踪楼层的净化结果供查看和审查。\n\n这个设置只控制净化结果的保留 / 查看范围，不会改变净化规则本身。', target: 'label[for="blai-diff-limit-input"]' },
+    { page: 'tools', title: '本地诊断中心', badge: '排查问题', body: '排查改写与净化问题时，可在本地诊断中心查看运行日志、AI 上下文（本次实际发送给 AI 的内容与返回结果）以及 Deep Clean 安全执行诊断；所有数据仅在本地显示与复制。', target: '.blai-tools-feedback-section' },
+    { title: '净化工坊界面导览完成', body: '首页用于管理规则集和规则；\nAI 页面配置 AI 改写；\n净化页面包含两级嵌套作用范围和深度净化；\n工具页面包含附加设置、净化结果、本地诊断中心以及第三方集成。', centered: true, finish: '完成导览' },
 ];
 
 const deepCleanSteps = [
     { title: '深度净化的两种处理路径', body: '深度净化可以只运行程序规则，也可以在程序处理后继续执行 AI 改写和人工审查。', centered: true, extra: '<div class="blai-tour-paths"><div><strong>程序处理</strong><span>基础净化预设 → 仅程序 → 直接应用 → 扫描确认 → 处理并保存</span><small>执行确定性的程序规则，例如格式整理、标签处理和固定替换。扫描确认后，处理结果会按批直接写入对应资源。</small></div><div><strong>程序 + AI</strong><span>创作类预设 → 程序 + AI → 扫描 → 处理 → 审查 → 选择 / 手工修改 → 正式应用</span><small>程序处理后继续进行 AI 改写，并进入审查界面。审查中可以选择不同结果或直接修改最终文本。</small></div></div>' },
     { title: '快速选择处理对象', body: '当前聊天、当前角色、指定角色和酒馆全部只是帮你快速建立处理范围。\n\n选择后，相关的角色、聊天分支、User 设定和世界书会反映到右侧资源列表。\n\n快速选择不是最终处理范围。', target: deepCleanQuickSelectionTourTarget },
     { title: '右侧才是最终处理范围', body: '右侧资源列表中的最终勾选才是深度净化真正会处理的内容。\n\n快速选择之后，你仍然可以手动增加或取消角色、聊天分支、User 设定和世界书。\n\n开始扫描时会冻结这里的最终选择。', target: deepCleanFinalSelectionTourTarget },
-    { title: '深度净化预设', body: '帖子内已提供「专供无AI无人工批改的深度清理使用」预设。\n\n这个预设对应「仅程序 + 直接应用」流程，内容以确定性的程序净化规则为主。\n\n导入该预设后，可以在这里从已有深度净化预设中选择它。\n\nVeridis Rewrite 不会根据预设名称自动判断用途，当前使用的预设由这里的选择决定。', target: deepCleanPresetTourTarget },
+    { title: '深度净化预设', body: '导入确定性程序净化或改写预设后，可以在这里从已有预设中选择当前运行使用的预设。\n\n净化工坊不会根据预设名称自动判断用途，当前使用的预设由这里的选择决定。', target: deepCleanPresetTourTarget },
     { title: '处理模式与应用方式', body: '「仅程序」只执行程序规则。\n\n在仅程序模式下：\n\n「直接应用」会在扫描确认后处理并按批保存结果；\n\n「批改后应用」会先生成审查结果，再由审查界面确认最终内容。\n\n「程序 + AI」会在程序处理后继续执行 AI 改写，并进入审查流程。\n\n「消息 AI 范围」只影响 AI 对聊天消息读取和处理的范围。', target: deepCleanOptionsTourTarget },
-    { title: '扫描', body: '点击「开始深度净化」后，Veridis Rewrite 会冻结当前资源选择并扫描受影响内容。\n\n扫描阶段不会写入角色、聊天、User 设定、世界书或 Shujuku。\n\n扫描结果会显示命中数量和受影响范围。\n\n「仅程序 + 直接应用」在扫描结果确认后进入处理，并从处理阶段开始按批保存。\n\n需要审查的模式会在处理后进入审查界面。', target: '#blai-deep-clean-scan' },
+    { title: '扫描', body: '点击「开始深度净化」后，净化工坊会冻结当前资源选择并扫描受影响内容。\n\n扫描阶段不会写入角色、聊天、User 设定、世界书或 Shujuku。\n\n扫描结果会显示命中数量和受影响范围。\n\n「仅程序 + 直接应用」在扫描结果确认后进入处理，并从处理阶段开始按批保存。\n\n需要审查的模式会在处理后进入审查界面。', target: '#blai-deep-clean-scan' },
     { title: '审查界面', body: '需要审查的处理模式会进入这个界面。\n\n「Review」在完整正文上下文中显示差异。原文和净化后片段可以切换选择；当前采用的片段以及未变化正文都可以直接编辑。\n\n「原版 / 净化后 / 最终」分别显示冻结原文、初始处理结果和当前最终全文。\n\n「上一个 / 下一个」切换当前批中的内容项，旁边显示下一批处理状态。\n\n「正式应用本批修改」将当前批的最终结果写回对应资源。', preview: 'review', centered: true, finish: '完成深度净化导览' },
 ];
 
@@ -151,7 +151,7 @@ function cardHtml(step, index, total) {
 
 function welcomeHtml(kind) {
     const deepClean = kind === 'deep-clean';
-    return `<section class="blai-tour-card blai-modal-card blai-tour-centered" role="dialog" aria-modal="true" aria-labelledby="blai-tour-welcome-title"><p class="blai-tour-kicker">${deepClean ? '深度净化导览' : 'Veridis Rewrite 导览'}</p><h2 id="blai-tour-welcome-title">第一次使用 ${deepClean ? '深度净化' : 'Veridis Rewrite'}？</h2><div class="blai-tour-copy"><p>${deepClean ? '深度净化用于批量处理已有内容，包含程序处理、AI 改写和人工审查等处理路径。' : '导览说明 Veridis Rewrite 的主要界面区域与相关设置。'}</p>${deepClean ? '<p>导览覆盖扫描和审查界面，不会运行深度净化或修改内容。</p>' : ''}</div><div class="blai-tour-actions"><button type="button" class="blai-tour-primary" data-tour-action="start">开始导览</button><button type="button" data-tour-action="direct">直接使用</button></div></section>`;
+    return `<section class="blai-tour-card blai-modal-card blai-tour-centered" role="dialog" aria-modal="true" aria-labelledby="blai-tour-welcome-title"><p class="blai-tour-kicker">${deepClean ? '深度净化导览' : '净化工坊导览'}</p><h2 id="blai-tour-welcome-title">第一次使用${deepClean ? '深度净化' : '净化工坊'}？</h2><div class="blai-tour-copy"><p>${deepClean ? '深度净化用于批量处理已有内容，包含程序处理、AI 改写和人工审查等处理路径。' : '导览说明净化工坊的主要界面区域与相关设置。'}</p>${deepClean ? '<p>导览覆盖扫描和审查界面，不会运行深度净化或修改内容。</p>' : ''}</div><div class="blai-tour-actions"><button type="button" class="blai-tour-primary" data-tour-action="start">开始导览</button><button type="button" data-tour-action="direct">直接使用</button></div></section>`;
 }
 
 function removeLayer() {
@@ -181,7 +181,7 @@ function onTourResize() {
     try {
         positionActiveTour();
     } catch (error) {
-        tourError(`${activeTour?.kind === 'deep-clean' ? '深度净化' : 'Veridis Rewrite'} 导览无法继续`, error);
+        tourError(`${activeTour?.kind === 'deep-clean' ? '深度净化' : '净化工坊'} 导览无法继续`, error);
     }
 }
 
@@ -405,7 +405,7 @@ function onTourClick(event) {
         if (action === 'next') { activeTour.index += 1; renderActiveTourStep(); return; }
         if (action === 'start') { startTour(activeTour.kind, activeTour.launcher, true); return; }
     } catch (error) {
-        tourError(`${activeTour?.kind === 'deep-clean' ? '深度净化' : 'Veridis Rewrite'} 导览无法继续`, error);
+        tourError(`${activeTour?.kind === 'deep-clean' ? '深度净化' : '净化工坊'} 导览无法继续`, error);
         return;
     }
     if (action === 'finish' || action === 'skip') { finishOrSkip(); return; }
@@ -428,7 +428,7 @@ function offerFirstUse(kind) {
         if (guidedTourSeen(kind) === true || activeTour) return;
         showWelcome(kind, kind === 'main' ? document.getElementById('blai-tour-help') : document.getElementById('blai-deep-clean-tour-help'));
     } catch (error) {
-        tourError(`${kind === 'main' ? 'Veridis Rewrite' : '深度净化'} 首次导览无法显示`, error);
+        tourError(`${kind === 'main' ? '净化工坊' : '深度净化'} 首次导览无法显示`, error);
     }
 }
 
@@ -442,7 +442,7 @@ export function offerDeepCleanTourFirstUse() {
 
 export function bindTourEvents() {
     $(document).off('click', '#blai-tour-help').on('click', '#blai-tour-help', function() {
-        try { startTour('main', this, false); } catch (error) { tourError('Veridis Rewrite 界面导览无法开始', error); }
+        try { startTour('main', this, false); } catch (error) { tourError('净化工坊界面导览无法开始', error); }
     });
     $(document).off('click', '#blai-deep-clean-tour-help').on('click', '#blai-deep-clean-tour-help', function() {
         try { startTour('deep-clean', this, false); } catch (error) { tourError('深度净化导览无法开始', error); }

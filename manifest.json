@@ -1,10 +1,10 @@
 {
-    "display_name": "屏蔽词净化助手 AI 改写版",
+    "display_name": "净化工坊",
     "loading_order": 110,
     "js": "index.js",
     "css": "style.css",
-    "author": "Veridis",
-    "version": "3.5.0-fix.37",
-    "description": "在关键词净化基础上增加可选 OpenAI 兼容局部改写。",
-    "update_note": "修复37：前文透视按正文顺序以琥珀色标记 AI 未修改片段；补充引用后动作移位与解释回抄检查。无新增模型重试。"
+    "author": "Personal Fork (Based on Veridis)",
+    "version": "4.0.0",
+    "description": "面向 SillyTavern / TauriTavern 的统一文本治理与净化工坊：融合屏蔽词净化改写与去 AI 味滤味引擎。",
+    "update_note": "建立净化工坊 4.0.0 二改初始化基线；确立两级标签作用域与统一文本治理内核规则；完成旧文档清洗与极简预览台配置。"
 }

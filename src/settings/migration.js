@@ -10,7 +10,7 @@ import { logger } from '../log.js';
 import { cleanupInvalidPresetBindings } from '../presets/bindings.js';
 import { buildPresetEntry, getCurrentPresetAiRewriteSettings, getPresetAiRewriteSettings, getPresetRules } from '../presets/model.js';
 import { normalizeRuleActivationSafety } from '../rules/model.js';
-import { mergeScopeTagsWithBuiltins, normalizeOptionalXmlTagNameInput, normalizeScopeTagBuiltinDismissedList, normalizeScopeTagCollapsedGroupList, normalizeScopeTagGroupList } from '../scope/model.js';
+import { isCotScopeTagEntry, mergeScopeTagsWithBuiltins, normalizeOptionalXmlTagNameInput, normalizeScopeExcludePatternList, normalizeScopeTagBuiltinDismissedList, normalizeScopeTagCollapsedGroupList, normalizeScopeTagGroupList, normalizeTargetScopeTagList } from '../scope/model.js';
 import { normalizeZhVariantSettings, restoreZhDictionaryPackageFromCache } from '../zh/dictionary.js';
 
 const { extension_settings } = extensionsModule;
@@ -129,7 +129,7 @@ export function maybeImportModifiedSettingsIntoSharedNamespace() {
 
     extension_settings[extensionName] = clonePlain(modifiedSettings);
     modifiedSettingsImportedThisBoot = true;
-    logger.info('[屏蔽词净化助手 AI 改写版] 已将旧改版设置导入共享设置命名空间');
+    logger.info('[净化工坊] 已将旧改版设置导入共享设置命名空间');
     return true;
 }
 
@@ -146,7 +146,9 @@ export function maybeCopyLegacySettings() {
         'defaultPreset',
         'characterBindings',
         'chatCompletionPresetBindings',
+        'targetScopeTags',
         'scopeTags',
+        'scopeExcludePatterns',
         'scopeTagGroups',
         'scopeTagCollapsedGroups',
         'scopeTagBuiltinDismissed',
@@ -171,7 +173,57 @@ export function maybeCopyLegacySettings() {
     settings.guidedTourSeen = { main: true, deepClean: true };
     settings.legacySettingsCopied = true;
     legacySettingsCopiedThisBoot = true;
-    logger.info('[屏蔽词净化助手 AI 改写版] 已复制旧版设置到独立命名空间');
+    logger.info('[净化工坊] 已复制旧版设置到独立命名空间');
+}
+
+export function migrateLegacyCleanseInsideScopeSettings(settings) {
+    if (!settings || typeof settings !== 'object') return false;
+    settings.targetScopeTags = normalizeTargetScopeTagList(settings.targetScopeTags);
+    settings.scopeExcludePatterns = normalizeScopeExcludePatternList(settings.scopeExcludePatterns);
+
+    if (settings.twoLevelScopeMigrated === true) {
+        settings.scopeTagMode = 'protect';
+        return false;
+    }
+
+    let migrated = false;
+    if (settings.scopeTagMode === 'cleanse-inside') {
+        const mergedTags = mergeScopeTagsWithBuiltins(settings.scopeTags, settings.scopeTagBuiltinDismissed);
+        const migratedTargets = [...settings.targetScopeTags];
+        const remainingProtected = [];
+        for (const tag of mergedTags) {
+            if (tag.enabled !== false && !tag.builtin && !isCotScopeTagEntry(tag)) {
+                migratedTargets.push({
+                    tagName: tag.tagName,
+                    startTag: tag.startTag,
+                    endTag: tag.endTag,
+                    label: tag.label,
+                    enabled: true,
+                });
+                migrated = true;
+                continue;
+            }
+            if (tag.enabled !== false && tag.builtin && !isCotScopeTagEntry(tag)) {
+                migratedTargets.push({
+                    tagName: tag.tagName,
+                    startTag: tag.startTag,
+                    endTag: tag.endTag,
+                    label: tag.label,
+                    enabled: true,
+                });
+                remainingProtected.push({ ...tag, enabled: false });
+                migrated = true;
+                continue;
+            }
+            remainingProtected.push(tag);
+        }
+        settings.targetScopeTags = normalizeTargetScopeTagList(migratedTargets);
+        settings.scopeTags = remainingProtected;
+    }
+
+    settings.scopeTagMode = 'protect';
+    settings.twoLevelScopeMigrated = true;
+    return migrated;
 }
 
 export function ensureSettingsShape() {
@@ -187,7 +239,8 @@ export function ensureSettingsShape() {
     settings.scopeTagCollapsedGroups = normalizeScopeTagCollapsedGroupList(settings.scopeTagCollapsedGroups, settings.scopeTagGroups);
     settings.scopeTagBuiltinDismissed = normalizeScopeTagBuiltinDismissedList(settings.scopeTagBuiltinDismissed);
     settings.scopeTags = mergeScopeTagsWithBuiltins(settings.scopeTags, settings.scopeTagBuiltinDismissed);
-    if (!['protect', 'cleanse-inside'].includes(settings.scopeTagMode)) settings.scopeTagMode = 'protect';
+    migrateLegacyCleanseInsideScopeSettings(settings);
+    settings.scopeTags = mergeScopeTagsWithBuiltins(settings.scopeTags, settings.scopeTagBuiltinDismissed);
     settings.enableVisualDiff = true;
     if (!['snippet', 'full'].includes(settings.diffViewMode)) settings.diffViewMode = 'snippet';
     if (settings.diffButtonInExtraMenu === undefined) settings.diffButtonInExtraMenu = false;

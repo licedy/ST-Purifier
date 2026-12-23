@@ -6,6 +6,7 @@ import { getMessageDiffBranchKey } from '../chat/messageBranch.js';
 import { isMessageDiffReverted } from '../diff/messageMeta.js';
 import { isAssistantMessage } from '../diff/tracking.js';
 import { compileProcessors } from '../rules/engine.js';
+import { getEnabledTargetScopeTags } from '../scope/model.js';
 import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
 import { recordAiRewriteDebug } from './debug.js';
 import { getAiRewriteTransport, getTavernHelperGenerationApi } from './generation.js';
@@ -37,14 +38,24 @@ export function resolveManualProgramTail(currentText, previous) {
 }
 
 export function snapshotAiRewriteTaskSettings(settings, aiSettings) {
+    const enabledTargetTags = getEnabledTargetScopeTags(settings);
     const frozenSettings = {
         scopeTagMode: settings?.scopeTagMode,
+        twoLevelScopeMigrated: settings?.twoLevelScopeMigrated,
+        targetScopeTags: Array.isArray(settings?.targetScopeTags)
+            ? settings.targetScopeTags.map((tag) => ({ ...tag }))
+            : [],
         scopeTags: Array.isArray(settings?.scopeTags)
             ? settings.scopeTags.map((scopeTag) => ({ ...scopeTag }))
+            : [],
+        scopeExcludePatterns: Array.isArray(settings?.scopeExcludePatterns)
+            ? settings.scopeExcludePatterns.map((entry) => ({ ...entry }))
             : [],
         scopeTagBuiltinDismissed: Array.isArray(settings?.scopeTagBuiltinDismissed)
             ? [...settings.scopeTagBuiltinDismissed]
             : [],
+        zhVariantCompatEnabled: settings?.zhVariantCompatEnabled === true,
+        zhVariantCompatOptions: getZhVariantCompatOptions(settings),
     };
     const programProcessors = compileProcessors(settings?.rules || [], {
         useZhVariantCompat: settings?.zhVariantCompatEnabled === true && isZhDictionaryReady(settings),
@@ -73,6 +84,7 @@ export function snapshotAiRewriteTaskSettings(settings, aiSettings) {
             maxItemsPerRequest: aiSettings?.maxItemsPerRequest,
             maxContextChars: aiSettings?.maxContextChars,
             xmlScopeTag: aiSettings?.xmlScopeTag,
+            targetScopeTags: enabledTargetTags.map((tag) => ({ ...tag })),
             protectXmlComments: aiSettings?.protectXmlComments,
             promptTemplate: aiSettings?.promptTemplate,
         },
