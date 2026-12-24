@@ -20,15 +20,14 @@ const OPERATOR_OPTIONS = [
     { value: 'word_delete', label: '直删瘦身' },
     { value: 'pattern_unwrap', label: '句壳拆解' },
     { value: 'hash_pool', label: '词池平替' },
-    { value: 'monitor_only', label: '软八股监测' },
-    { value: 'ai_rewrite', label: '副 API 局部润色' },
+    { value: 'obfuscate', label: '避敏混淆' },
+    { value: 'ai_rewrite', label: '智能改写' },
 ];
 
 const CHANNEL_OPTIONS = [
-    { value: 'both', label: '正文与上下文' },
-    { value: 'prompt', label: '仅上下文剥离' },
-    { value: 'monitor', label: '仅监测' },
-    { value: 'display', label: '仅正文显示' },
+    { value: 'both', label: '显示与提示词' },
+    { value: 'prompt', label: '仅提示词' },
+    { value: 'display', label: '仅显示' },
 ];
 
 export function renderDraftPreviewsHtml(previews = []) {

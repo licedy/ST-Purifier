@@ -277,6 +277,13 @@ export function bindAiSettingsEvents() {
         setValueIfNotFocused('#blai-ai-max-context', aiSettings.maxContextChars);
         setValueIfNotFocused('#blai-ai-prompt', aiSettings.promptTemplate || defaultAiRewriteSettings.promptTemplate);
         setValueIfNotFocused('#blai-ai-prompt-expanded', aiSettings.promptTemplate || defaultAiRewriteSettings.promptTemplate);
+        const styleMode = aiSettings.rewriteStyleMode === 'full_passage' ? 'full_passage' : 'targeted';
+        $('#blai-ai-rewrite-style-mode').val(styleMode);
+        $('#blai-ai-rewrite-style-note').text(styleMode === 'full_passage'
+            ? '全篇润色：将整段正文发送给副 API（状态栏、生图块等自动替换为占位符严格保护），并用标签高亮所有命中病灶，让模型结合全文做判断性大改。'
+            : '精准局部改写：仅发送含命中词句的局部目标，副模型只改指定句子、不触碰其余正文。');
+        $('#blai-ai-full-passage-prompt-section').prop('hidden', styleMode !== 'full_passage');
+        setValueIfNotFocused('#blai-ai-full-passage-prompt', aiSettings.fullPassagePromptTemplate || defaultAiRewriteSettings.fullPassagePromptTemplate);
         $('#blai-ai-enabled-status').text(aiSettings.enabled === true ? 'AI 启用中' : 'AI 关闭中');
         if (aiSettings.enabled !== true) setAiApiCheckState('disabled', 'AI 改写未启用，开启后再拉取模型列表。');
         $('#blai-ai-http-warning').prop('hidden', isLocalHttpUrl(aiSettings.baseUrl));
@@ -470,6 +477,22 @@ export function bindAiSettingsEvents() {
 
     $(document).off('input change', '#blai-ai-prompt').on('input change', '#blai-ai-prompt', function() {
         updateAiRewriteSetting('promptTemplate', String($(this).val() || defaultAiRewriteSettings.promptTemplate), { markRulesDirty: false });
+    });
+
+    $(document).off('change', '#blai-ai-rewrite-style-mode').on('change', '#blai-ai-rewrite-style-mode', function() {
+        const nextMode = String($(this).val() || '') === 'full_passage' ? 'full_passage' : 'targeted';
+        updateAiRewriteSetting('rewriteStyleMode', nextMode, { markRulesDirty: false });
+    });
+
+    $(document).off('input change', '#blai-ai-full-passage-prompt').on('input change', '#blai-ai-full-passage-prompt', function() {
+        updateAiRewriteSetting('fullPassagePromptTemplate', String($(this).val() || defaultAiRewriteSettings.fullPassagePromptTemplate), { markRulesDirty: false });
+    });
+
+    $(document).off('click', '#blai-ai-full-passage-prompt-reset').on('click', '#blai-ai-full-passage-prompt-reset', function(e) {
+        e.preventDefault();
+        $('#blai-ai-full-passage-prompt').val(defaultAiRewriteSettings.fullPassagePromptTemplate);
+        updateAiRewriteSetting('fullPassagePromptTemplate', defaultAiRewriteSettings.fullPassagePromptTemplate, { markRulesDirty: false });
+        showToast('已恢复默认全篇润色提示词');
     });
 
     $(document).off('click', '#blai-ai-prompt-expand').on('click', '#blai-ai-prompt-expand', function(e) {

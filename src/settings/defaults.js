@@ -219,6 +219,34 @@ export const defaultAiRewritePrompt = `身份确认: 你是文本改写助手。
 严格输出一个 JSON 对象。键必须恰好为所有 <rewrite_target> 的 id，值必须是直接替换对应目标文本的完整结果；不得遗漏、增加或重复 id，不得返回标签外文本。
 {"hit-1":"改写后的完整替换文本","hit-2":"改写后的完整替换文本"}`;
 
+export const defaultFullPassageAiPrompt = `身份确认: 你是中文叙事文风润色编辑。你需要通读整段正文，在忠实保留原剧情事实、人物关系、对白含义与叙事视角的前提下，全面提升行文质感，并重点解决已标出的问题。
+
+【任务说明】
+<task>
+核心要求:
+* 正文中用 <issue id="..." rules="...">...</issue> 标出的片段是检测到的高频套话、AI 味表达或跨层复读病灶；每条 rules 属性对应 <rewrite_rules> 中的具体处理要求。
+* 请结合整段上下文进行判断性改写：不只是机械替换两个字，可以顺畅重组所在整句甚至相邻衔接句，彻底消除生硬感、套路感与重复感。
+* 对未标出但明显拗口或衔接生硬的旁白也可做克制顺滑的微调，提升整体可读性，但不得无依据扩写新剧情、心理独白、动作或设定，不得删减关键剧情事件。
+* 原文中的占位符（形如 [[BLAI_KEEP_0]]、[[BLAI_KEEP_1]] 等）代表受保护的状态栏、生图块或标签，必须原封不动、一个不漏地保留在原对应位置，严禁修改、删除或调换编号。
+* 最终输出中必须移除所有 <issue ...> 和 </issue> 标记，不要输出任何解释、点评或 Markdown 代码块。
+</task>
+
+【本次重点治理规则】
+<rewrite_rules>
+{{rewriteRulesJson}}
+</rewrite_rules>
+
+【待润色正文】
+<passage>
+{{annotatedPassage}}
+</passage>
+
+【输出格式】
+请只返回包裹在 <polished>...</polished> 中的润色后完整正文，不得附加任何标签外文字：
+<polished>
+润色后的完整正文
+</polished>`;
+
 export function normalizeAiRewritePromptForComparison(promptTemplate) {
     return String(promptTemplate || '')
         .replace(/\r\n?/gu, '\n')
@@ -296,7 +324,9 @@ export const defaultAiRewriteSettings = {
     maxContextChars: 12000,
     xmlScopeTag: "content",
     protectXmlComments: false,
+    rewriteStyleMode: "targeted",
     promptTemplate: defaultAiRewritePrompt,
+    fullPassagePromptTemplate: defaultFullPassageAiPrompt,
     promptProtocolVersion: aiRewritePromptProtocolVersion,
     globalPromptMigrationDecisionMade: true,
     gemini31TemperatureMigrationApplied: true,
@@ -348,9 +378,33 @@ export const defaultSettings = {
     skipUserMessages: false,
     promptChannelEnabled: true,
     punctuationGovernanceEnabled: true,
+    punctuationGovernance: {
+        maxDashesPerFloor: 2,
+        maxEllipsesPerFloor: 3,
+        maxExclamationsPerFloor: 3,
+        skipDialogue: true,
+    },
     cjkPunctuationNormalizeEnabled: false,
     crossFloorRadarEnabled: true,
+    crossFloorConfig: {
+        windowSize: 4,
+        detectOpening: true,
+        detectClosing: true,
+        detectMotifs: true,
+        minMotifLen: 4,
+        maxMotifs: 6,
+        showInFloorBadge: true,
+        promptMaskEnabled: true,
+        includeInAiRewrite: true,
+    },
     aiRewriteGuardEnabled: true,
+    aiGuardConfig: {
+        checkLength: true,
+        checkEmpty: true,
+        checkOilPatterns: true,
+        sanitizeEmDash: true,
+    },
+    aiGuardOilPatterns: null,
     showFloorBadge: true,
     flavorFullPresetSeeded: false,
     purifierDefaultPackV2Applied: false,

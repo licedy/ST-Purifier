@@ -244,7 +244,7 @@ test('channel isolation works across display, prompt anti-contagion, and monitor
     assert.equal(disabledMessages[0].content, rawAssistantText);
 });
 
-test('AI Rewrite matcher skips monitor/prompt-only rules and honors skipDialogue & protectWords', () => {
+test('AI Rewrite matcher skips full_passage-only rules in targeted mode and honors skipDialogue & protectWords', () => {
     const settings = {
         targetScopeTags: [{ tagName: 'context', enabled: true }],
         scopeTags: [],
@@ -258,7 +258,7 @@ test('AI Rewrite matcher skips monitor/prompt-only rules and honors skipDialogue
                     rewriteMode: 'ai',
                     targets: ['空气仿佛凝固'],
                     replacements: [],
-                    channel: 'monitor',
+                    aiScope: 'full_passage',
                 },
                 {
                     mode: 'text',

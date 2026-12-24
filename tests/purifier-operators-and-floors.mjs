@@ -17,12 +17,16 @@ import {
     inspectScopedFloorGovernance,
     previewSingleSubRuleOnSample,
 } from '../src/rules/engine.js';
-import { applyGovernanceToSubRule, inferSubRuleOperator } from '../src/rules/model.js';
+import { applyGovernanceToSubRule, expandWeightedReplacements, inferSubRuleOperator } from '../src/rules/model.js';
 import { describePresetContentChanges } from '../src/presets/application.js';
 import { buildPresetEntry } from '../src/presets/model.js';
 import { collectAiMatches, collectCrossFloorAiMatches } from '../src/aiRewrite/matching.js';
+import { buildFullPassagePromptPlan } from '../src/aiRewrite/planning.js';
+import { parseAndRestoreFullPassageResponse } from '../src/aiRewrite/response.js';
+import { getFloorAiRewriteStatus, setFloorAiRewriteStatus, clearFloorAiRewriteStatuses } from '../src/aiRewrite/state.js';
 import { computeFloorDiagnosticSummary } from '../src/governance/floorBadge.js';
-import { scanCrossFloorRepeats } from '../src/governance/crossFloorRadar.js';
+import { resolveCrossFloorConfig, scanCrossFloorRepeats, maskCrossFloorRepeatsForPrompt } from '../src/governance/crossFloorRadar.js';
+import { resolveAiGuardConfig, validateAndGuardAiReplacements } from '../src/governance/aiGuard.js';
 import { initAppContext } from '../src/host/appContext.js';
 import { defaultSettings, extensionName } from '../src/settings/defaults.js';
 import {
@@ -219,12 +223,10 @@ test('Default out-of-the-box pack purifies #4 composite prose and flags soft cli
     assert.ok(radar.items.some((item) => item.matchedText.includes('安静的') || item.matchedText.includes('声')));
     assert.ok(radar.items.some((item) => item.matchedText === '指缝'));
 
-    // 5. Automatic AI Rewrite skips monitor capsules, whereas manual 1-click "AI 润色本楼" (includeMonitor: true) collects them for Secondary API sentence polish!
-    const autoMatches = collectAiMatches(purified, settings, settings.aiRewrite, { includeMonitor: false });
-    assert.equal(autoMatches.length, 0);
-    const manualFloorMatches = collectAiMatches(purified, settings, settings.aiRewrite, { includeMonitor: true });
-    assert.ok(manualFloorMatches.length >= 2);
-    assert.ok(manualFloorMatches.some((m) => m.matchedText === '指缝'));
+    // 5. Unified 智能改写: matches surface in 智能监控 when auto AI is off AND are collected in 1 pass when auto or manual AI rewrite runs
+    const unifiedMatches = collectAiMatches(purified, settings, settings.aiRewrite, { styleMode: 'targeted' });
+    assert.ok(unifiedMatches.length >= 2);
+    assert.ok(unifiedMatches.some((m) => m.matchedText === '指缝'));
 });
 
 test('Live baseline-driven historical floor runtime & per-hit drawer pins (放行 / ↻ 换词 / 手改 / 撤回本楼)', () => {
@@ -630,4 +632,219 @@ test('v1.3.0: Floor inspection & radar expose (ruleIndex, subRuleIndex) jump coo
     assert.equal(liveMon.hitCount, 1);
     assert.ok(liveMon.statusNote.includes('指缝'));
 });
+
+test('v1.4.0: Weighted candidate pool (词*权重 & repeated entries) silently keeps original without noisy A->A hits and rotates unique candidates on swap', () => {
+    // 1. Shorthand multiplier expansion (text mode) and preservation in regex mode
+    assert.deepEqual(expandWeightedReplacements(['一会儿*3', '片刻'], 'text'), ['一会儿', '一会儿', '一会儿', '片刻']);
+    assert.deepEqual(expandWeightedReplacements(['一会儿×2', '半晌'], 'simple'), ['一会儿', '一会儿', '半晌']);
+    assert.deepEqual(expandWeightedReplacements(['$1*3'], 'regex'), ['$1*3']);
+
+    // 2. Live preview reports approximate rewrite probability when pool contains original word
+    const weightedSub = {
+        operator: 'hash_pool',
+        mode: 'text',
+        rewriteMode: 'program',
+        enabled: true,
+        targets: ['一会儿'],
+        replacements: ['一会儿*3', '片刻'],
+        pickStrategy: 'hash',
+        skipDialogue: true,
+    };
+    const preview = previewSingleSubRuleOnSample('他等了一会儿，起身离开了。', weightedSub, baseScopeSettings);
+    assert.ok(preview.statusNote.includes('25%'), `expected ~25% note, got: ${preview.statusNote}`);
+
+    // 3. Silent keep-original: across 12 distinct seeds, draws of '一会儿' leave text unchanged and record ZERO noisy A->A hit;
+    //    draws of '片刻' record 1 hit with canSwap === true and swapOffset rotates cleanly among deduplicated unique options.
+    const rules = [{ name: '权重词池测试', enabled: true, subRules: [weightedSub] }];
+    const settings = { ...baseScopeSettings, rules };
+    let keptOriginalSilently = 0;
+    let replacedWithAlternate = 0;
+    let sampleReplacedSeed = '';
+    for (let i = 0; i < 40; i++) {
+        const seed = `weighted-seed-${i}`;
+        const insp = inspectScopedFloorGovernance('<context>他等了一会儿才开口。</context>', settings, {
+            channel: 'display',
+            hashSeed: seed,
+        });
+        if (insp.text.includes('一会儿')) {
+            assert.equal(insp.hits.length, 0, 'drawing original word must not record a noisy A->A hit');
+            keptOriginalSilently += 1;
+        } else {
+            assert.ok(insp.text.includes('片刻'));
+            assert.equal(insp.hits.length, 1);
+            assert.equal(insp.hits[0].canSwap, true);
+            replacedWithAlternate += 1;
+            if (!sampleReplacedSeed) sampleReplacedSeed = seed;
+        }
+    }
+    assert.ok(keptOriginalSilently > 0, 'expected some seeds to keep original');
+    assert.ok(replacedWithAlternate > 0, 'expected some seeds to replace with 片刻');
+
+    // Swap on replaced hit rotates to the next unique candidate ('一会儿') without needing 3 clicks through duplicates
+    const beforeSwap = inspectScopedFloorGovernance('<context>他等了一会儿才开口。</context>', settings, {
+        channel: 'display',
+        hashSeed: sampleReplacedSeed,
+    });
+    const fp = beforeSwap.hits[0].fingerprint;
+    const afterSwap = inspectScopedFloorGovernance('<context>他等了一会儿才开口。</context>', settings, {
+        channel: 'display',
+        hashSeed: sampleReplacedSeed,
+        floorPins: { swapOffsets: { [fp]: 1 }, ignoredFingerprints: [], manualEdits: {} },
+    });
+    assert.equal(afterSwap.text, '<context>他等了一会儿才开口。</context>');
+});
+
+test('v1.4.0: Full-passage AI rewrite mode freezes protected blocks, respects aiScope=full_passage gating, and validates restored response', () => {
+    const targetedSmartRule = {
+        operator: 'ai_rewrite',
+        mode: 'text',
+        rewriteMode: 'ai',
+        enabled: true,
+        targets: ['指缝'],
+        replacements: [],
+        aiScope: 'all',
+        aiPromptTemplate: '避免滥用指缝',
+    };
+    const fullPassageOnlyRule = {
+        operator: 'ai_rewrite',
+        mode: 'text',
+        rewriteMode: 'ai',
+        enabled: true,
+        targets: ['微微一震'],
+        replacements: [],
+        aiScope: 'full_passage',
+        aiPromptTemplate: '整句重写心理反应',
+    };
+    const hybridFullOnlyRule = {
+        operator: 'word_delete',
+        mode: 'text',
+        rewriteMode: 'program',
+        enabled: true,
+        targets: ['不自觉地'],
+        replacements: [''],
+        aiUpgrade: true,
+        aiScope: 'full_passage',
+        aiPromptTemplate: '全篇润色时顺手改顺动词',
+    };
+
+    const settings = {
+        ...baseScopeSettings,
+        rules: [{ name: '范围测试', enabled: true, subRules: [targetedSmartRule, fullPassageOnlyRule, hybridFullOnlyRule] }],
+        aiRewrite: { xmlScopeTag: 'context', rewriteStyleMode: 'targeted' },
+    };
+    const raw = '<context>他心头微微一震，不自觉地垂眼，月光从指缝漏下。<status>HP:100 指缝</status>他停顿了片刻。image###微微一震###随后起身离开。</context>';
+
+    // 1. Targeted mode only collects aiScope === 'all' rules
+    const targetedMatches = collectAiMatches(raw, settings, settings.aiRewrite, { rewriteStyleMode: 'targeted' });
+    assert.deepEqual(targetedMatches.map((m) => m.matchedText), ['指缝']);
+
+    // 2. Full-passage mode collects all three (including full_passage-only smart rule and full_passage-only aiUpgrade rule)
+    const fullMatches = collectAiMatches(
+        raw,
+        settings,
+        { ...settings.aiRewrite, rewriteStyleMode: 'full_passage' },
+        { rewriteStyleMode: 'full_passage' },
+    );
+    assert.equal(fullMatches.length, 3);
+
+    // 3. Full-passage prompt plan freezes <status> and image###...### into [[BLAI_KEEP_k]] and highlights <issue>
+    const { prompt, plan } = buildFullPassagePromptPlan(raw, fullMatches, settings, {
+        ...settings.aiRewrite,
+        rewriteStyleMode: 'full_passage',
+        fullPassagePromptTemplate: '请整体润色文风\n{{rewriteRulesJson}}\n{{annotatedPassage}}',
+    });
+    assert.ok(plan);
+    assert.equal(plan.placeholders.length, 2);
+    assert.equal(plan.issueCount, 3);
+    assert.ok(prompt.includes('[[BLAI_KEEP_0]]'));
+    assert.ok(prompt.includes('[[BLAI_KEEP_1]]'));
+    assert.ok(!prompt.includes('HP:100'));
+    assert.ok(prompt.includes('<issue'));
+
+    // 4. Valid response restores protected blocks verbatim and strips stray <issue> tags
+    const fakeAiOutput = '<polished>他胸口骤然一紧，垂下眼帘，月色正顺着掌缘斜落下来。[[BLAI_KEEP_0]]他静默了片刻。[[BLAI_KEEP_1]]随后转身离去。</polished>';
+    const restored = parseAndRestoreFullPassageResponse(fakeAiOutput, plan);
+    assert.ok(restored.startsWith('<context>'));
+    assert.ok(restored.endsWith('</context>'));
+    assert.ok(restored.includes('<status>HP:100 指缝</status>'));
+    assert.ok(restored.includes('image###微微一震###'));
+
+    // 5. Response dropping a frozen placeholder throws safely
+    const brokenAiOutput = '<polished>他胸口骤然一紧，垂下眼帘。[[BLAI_KEEP_0]]随后转身离去。</polished>';
+    assert.throws(
+        () => parseAndRestoreFullPassageResponse(brokenAiOutput, plan),
+        (err) => String(err?.message || '').includes('占位符'),
+    );
+});
+
+test('v1.4.0: Global governance parameters (Cross-Floor & AI Oil Guard) and 4-state floor AI polish status tracking', () => {
+    // 1. Cross-floor custom config: disabling motifs or raising minMotifLen filters detections; disabling promptMaskEnabled preserves history
+    const chat = [
+        { is_user: false, mes: '<context>他停下脚步，抬眼望向窗外阴沉的天色。</context>' },
+        { is_user: true, mes: '继续' },
+        { is_user: false, mes: '<context>他停下脚步，抬眼望向窗外阴沉的天色，又转身倒了杯水。</context>' },
+    ];
+    const cfgOff = resolveCrossFloorConfig({
+        crossFloorConfig: { windowSize: 3, minMotifLen: 8, detectOpening: false, detectClosing: false, detectMotifs: false, promptMaskEnabled: false },
+    });
+    assert.equal(cfgOff.windowSize, 3);
+    assert.equal(cfgOff.minMotifLen, 8);
+    const reportOff = scanCrossFloorRepeats(chat, 2, {
+        ...baseScopeSettings,
+        crossFloorRadarEnabled: true,
+        crossFloorConfig: cfgOff,
+    });
+    assert.equal(reportOff.items.length, 0);
+
+    const promptMsgs = [
+        { role: 'assistant', content: chat[0].mes },
+        { role: 'user', content: chat[1].mes },
+        { role: 'assistant', content: chat[2].mes },
+    ];
+    const maskedWhenDisabled = maskCrossFloorRepeatsForPrompt(promptMsgs, {
+        ...baseScopeSettings,
+        crossFloorRadarEnabled: true,
+        crossFloorConfig: { promptMaskEnabled: false },
+    });
+    assert.equal(maskedWhenDisabled.modifiedCount, 0);
+    assert.equal(promptMsgs[0].content, chat[0].mes);
+
+    // 2. AI Guard custom oil patterns & toggle
+    const guardCfg = resolveAiGuardConfig({
+        aiGuardConfig: { checkOilPatterns: true, checkLength: false, sanitizeEmDash: true },
+        aiGuardOilPatterns: ['自定义油词'],
+    });
+    assert.deepEqual(guardCfg.oilPatterns, ['自定义油词']);
+    const orig = '他转过身。';
+    const blocked = validateAndGuardAiReplacements(orig, [{ start: 0, end: orig.length, rewritten: '他带着自定义油词转过身。' }], {
+        aiRewriteGuardEnabled: true,
+        aiGuardConfig: guardCfg,
+        aiGuardOilPatterns: ['自定义油词'],
+    });
+    assert.equal(blocked.rejectedCount, 1);
+    assert.equal(blocked.replacements[0].rewritten, orig);
+
+    const allowedWhenDisabled = validateAndGuardAiReplacements(orig, [{ start: 0, end: orig.length, rewritten: '他带着自定义油词转过身。' }], {
+        aiRewriteGuardEnabled: true,
+        aiGuardConfig: { checkOilPatterns: false },
+        aiGuardOilPatterns: ['自定义油词'],
+    });
+    assert.equal(allowedWhenDisabled.rejectedCount, 0);
+    assert.equal(allowedWhenDisabled.replacements[0].rewritten, '他带着自定义油词转过身。');
+
+    // 3. 4-state floor AI rewrite status tracking (idle -> running -> failed -> done)
+    clearFloorAiRewriteStatuses();
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'idle');
+    setFloorAiRewriteStatus('chat-1', 3, 'swipe:0', 'running');
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'running');
+    setFloorAiRewriteStatus('chat-1', 3, 'swipe:0', 'failed', 'HTTP 429');
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'failed');
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').errorMessage, 'HTTP 429');
+    setFloorAiRewriteStatus('chat-1', 3, 'swipe:0', 'done');
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'done');
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').errorMessage, '');
+    clearFloorAiRewriteStatuses();
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'idle');
+});
+
 

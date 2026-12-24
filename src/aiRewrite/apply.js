@@ -297,3 +297,97 @@ export function applyAcceptedRewrites(task, accepted) {
 export function applyProgramFallbackRewrites(task) {
     return applyRewritePlan(task, new Map(), 'program');
 }
+
+export function applyFullPassageRewrite(task, rewrittenFullText) {
+    recordAiRewriteDebug('full-passage-apply-start', {
+        generationId: task.generationId || '',
+        chatId: task.chatId || '',
+        messageId: task.index,
+        rewrittenLength: String(rewrittenFullText || '').length,
+    });
+    const freshnessIssue = getTaskFreshnessIssue(task);
+    if (freshnessIssue) {
+        recordAiRewriteDebug('apply-skip', { reason: freshnessIssue, generationId: task.generationId || '' }, 'warn');
+        return { appliedCount: 0, reason: freshnessIssue };
+    }
+
+    const { chat } = getAppContext();
+    const msg = chat[task.index];
+    const currentText = String(msg?.mes ?? '');
+    const previous = getMessageDiffMeta(msg, task.branchKey);
+    if (task.automatic === true && previous) {
+        return { appliedCount: 0, reason: 'no-text-change' };
+    }
+    if (task.automatic !== true && !messageStagesEqual(previous, task.claimedMeta || null)) {
+        return { appliedCount: 0, reason: 'message-stage-changed' };
+    }
+
+    const normalizeIfEnabled = (txt) => (task.settings?.cjkPunctuationNormalizeEnabled === true
+        ? normalizeScopedCjkPunctuation(txt, task.settings, {
+            protectedRanges: task.aiSettings?.protectXmlComments === true
+                ? collectXmlCommentRanges(txt)
+                : [],
+        }).text
+        : txt);
+    const originalText = task.automatic === true ? normalizeIfEnabled(currentText) : task.originalText;
+    const rebaseFromCurrentText = task.automatic !== true && task.rebaseFromCurrentText === true;
+    const expectedRawManualText = typeof task.rawSourceText === 'string' ? task.rawSourceText : originalText;
+    if (rebaseFromCurrentText && (expectedRawManualText !== currentText || task.claimedMessageText !== currentText)) {
+        return { appliedCount: 0, reason: 'manual-source-changed' };
+    }
+    const tailState = task.automatic !== true && !rebaseFromCurrentText
+        ? resolveManualProgramTail(currentText, previous)
+        : { tail: '', trimProgramEnd: false };
+    if (!tailState) return { appliedCount: 0, reason: 'message-program-stage-changed' };
+    const preservedTail = tailState.tail;
+    const trimProgramEnd = tailState.trimProgramEnd;
+
+    const aiText = normalizeIfEnabled(String(rewrittenFullText ?? ''));
+    const programText = applyScopedCompiledReplacements(
+        aiText,
+        task.programProcessors,
+        task.settings,
+        {
+            skipCjkPunctuationNormalize: true,
+            hashSeed: `floor-${task.index}:${task.branchKey || 'main'}`,
+            floorPins: getFloorPinState(msg, task.branchKey),
+            protectedRanges: task.aiSettings?.protectXmlComments === true
+                ? collectXmlCommentRanges(aiText)
+                : [],
+        },
+    );
+    const desiredStage = {
+        originalMes: originalText,
+        aiMes: aiText,
+        programMes: programText,
+        reverted: false,
+    };
+    const finalText = (trimProgramEnd ? programText.trimEnd() : programText) + preservedTail;
+    if (finalText === currentText && messageStagesEqual(previous, desiredStage)) {
+        if (task.automatic === true) generationLifecycle.clearStreamingProgram(task.generationId);
+        return { appliedCount: 0, rejectedCount: 0, unchangedCount: 0, reason: 'no-text-change' };
+    }
+
+    const commitResult = commitRewriteText(task, {
+        currentText,
+        originalText,
+        aiText,
+        programText,
+        finalText,
+        previousMeta: previous,
+        aiUnchanged: [],
+    }, 'ai');
+    if (!commitResult.committed) {
+        return { appliedCount: 0, reason: commitResult.reason };
+    }
+
+    if (task.automatic === true) generationLifecycle.clearStreamingProgram(task.generationId);
+    return {
+        appliedCount: Math.max(1, task.fullPassagePlan?.issueCount || 1),
+        rejectedCount: 0,
+        unchangedCount: 0,
+        committed: true,
+        reason: '',
+    };
+}
+

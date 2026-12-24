@@ -829,6 +829,19 @@
     display: grid;
 }
 
+#blai-purifier-popup .blai-clean-setting-block {
+    min-width: 0;
+    padding: 14px 0;
+}
+
+#blai-purifier-popup .blai-clean-setting-block + .blai-clean-setting-block {
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 74%, transparent);
+}
+
+#blai-purifier-popup .blai-clean-setting-block > .blai-clean-setting-row {
+    padding: 0;
+}
+
 #blai-purifier-popup .blai-clean-setting-row {
     min-width: 0;
     padding: 16px 0;
@@ -859,6 +872,181 @@
     font-size: calc(10px * var(--blai-ui-font-scale, 1));
     line-height: 1.5;
     text-wrap: pretty;
+}
+
+#blai-purifier-popup .blai-gov-config-drawer {
+    margin-top: 10px;
+    border: 1px solid color-mix(in srgb, var(--text-main) 14%, var(--border-color));
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--bg-base) 60%, var(--bg-surface));
+    overflow: hidden;
+}
+
+#blai-purifier-popup .blai-gov-config-drawer > summary {
+    padding: 7px 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    list-style: none;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1));
+    font-weight: 660;
+    color: var(--accent-color);
+    user-select: none;
+}
+
+#blai-purifier-popup .blai-gov-config-drawer > summary::-webkit-details-marker {
+    display: none;
+}
+
+#blai-purifier-popup .blai-gov-config-drawer > summary::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-right: 1.8px solid currentColor;
+    border-bottom: 1.8px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.16s ease;
+    flex-shrink: 0;
+}
+
+#blai-purifier-popup .blai-gov-config-drawer[open] > summary::after {
+    transform: rotate(-135deg);
+}
+
+#blai-purifier-popup .blai-gov-config-body {
+    padding: 10px 11px 12px;
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent);
+    display: grid;
+    gap: 10px;
+}
+
+#blai-purifier-popup .blai-gov-config-explain {
+    color: var(--text-secondary);
+    font-size: calc(10.5px * var(--blai-ui-font-scale, 1));
+    line-height: 1.5;
+}
+
+#blai-purifier-popup .blai-gov-num-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+    gap: 8px;
+}
+
+#blai-purifier-popup .blai-gov-num-field {
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+    color: var(--text-secondary);
+    font-size: calc(10.5px * var(--blai-ui-font-scale, 1));
+    font-weight: 600;
+}
+
+#blai-purifier-popup .blai-gov-num-field input {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 30px !important;
+    padding: 0 8px !important;
+    border: 1px solid color-mix(in srgb, var(--text-main) 20%, var(--border-color)) !important;
+    border-radius: 7px !important;
+    background: var(--bg-base) !important;
+    color: var(--text-main) !important;
+    font: inherit !important;
+    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 660 !important;
+    font-variant-numeric: tabular-nums !important;
+    box-sizing: border-box !important;
+}
+
+#blai-purifier-popup .blai-gov-num-field input:focus {
+    outline: none !important;
+    border-color: var(--accent-color) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 16%, transparent) !important;
+}
+
+#blai-purifier-popup .blai-gov-subhead {
+    color: var(--text-main);
+    font-size: calc(10.5px * var(--blai-ui-font-scale, 1));
+    font-weight: 700;
+    letter-spacing: 0.01em;
+}
+
+#blai-purifier-popup .blai-gov-check-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+}
+
+#blai-purifier-popup .blai-gov-check-col {
+    display: grid;
+    gap: 6px;
+}
+
+#blai-purifier-popup .blai-gov-check-row {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--text-main);
+    font-size: calc(11px * var(--blai-ui-font-scale, 1));
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+#blai-purifier-popup .blai-gov-check-row input[type="checkbox"] {
+    margin: 2px 0 0;
+    accent-color: var(--accent-color);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+#blai-purifier-popup .blai-gov-textarea-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--text-secondary);
+    font-size: calc(10.5px * var(--blai-ui-font-scale, 1));
+    font-weight: 600;
+}
+
+#blai-purifier-popup .blai-gov-mini-btn {
+    min-height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: calc(10px * var(--blai-ui-font-scale, 1));
+    font-weight: 650;
+    cursor: pointer;
+}
+
+#blai-purifier-popup .blai-gov-mini-btn:hover {
+    border-color: var(--accent-color);
+    color: var(--accent-color);
+}
+
+#blai-purifier-popup .blai-gov-textarea {
+    width: 100% !important;
+    min-height: 62px !important;
+    padding: 7px 9px !important;
+    border: 1px solid color-mix(in srgb, var(--text-main) 20%, var(--border-color)) !important;
+    border-radius: 7px !important;
+    background: var(--bg-base) !important;
+    color: var(--text-main) !important;
+    font: inherit !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.48 !important;
+    resize: vertical !important;
+    box-sizing: border-box !important;
+}
+
+#blai-purifier-popup .blai-gov-textarea:focus {
+    outline: none !important;
+    border-color: var(--accent-color) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 16%, transparent) !important;
 }
 
 #blai-purifier-popup .blai-clean-danger-zone {

@@ -15,6 +15,9 @@ export { migrateLegacyCleanseInsideScopeSettings };
 import { normalizeZhVariantSettings, restoreZhDictionaryPackageFromCache } from '../zh/dictionary.js';
 import { buildFlavorWorkshopRulePack, DEFAULT_PURIFIER_PRESET_NAME, LEGACY_FLAVOR_PRESET_NAME } from '../governance/flavorPresets.js';
 import { normalizeSentenceInboxList } from '../clinic/model.js';
+import { resolvePunctuationGovernanceConfig } from '../governance/punctuationGovernance.js';
+import { resolveCrossFloorConfig } from '../governance/crossFloorRadar.js';
+import { resolveAiGuardConfig } from '../governance/aiGuard.js';
 
 const { extension_settings } = extensionsModule;
 
@@ -105,6 +108,10 @@ function normalizeAiRewriteSettings(settings) {
     next.maxContextChars = Number.isFinite(Number(next.maxContextChars)) ? Math.min(Math.max(Math.round(Number(next.maxContextChars)), 1000), 60000) : defaultAiRewriteSettings.maxContextChars;
     next.xmlScopeTag = normalizeOptionalXmlTagNameInput(next.xmlScopeTag, defaultAiRewriteSettings.xmlScopeTag);
     next.protectXmlComments = next.protectXmlComments === true;
+    next.rewriteStyleMode = next.rewriteStyleMode === 'full_passage' ? 'full_passage' : 'targeted';
+    next.fullPassagePromptTemplate = String(next.fullPassagePromptTemplate || '').trim()
+        ? String(next.fullPassagePromptTemplate)
+        : defaultAiRewriteSettings.fullPassagePromptTemplate;
     settings.aiRewrite = next;
 }
 
@@ -212,11 +219,25 @@ export function ensureSettingsShape() {
     settings.promptChannelEnabled = settings.promptChannelEnabled !== false;
     if (settings.punctuationGovernanceEnabled === undefined) settings.punctuationGovernanceEnabled = true;
     settings.punctuationGovernanceEnabled = settings.punctuationGovernanceEnabled !== false;
+    settings.punctuationGovernance = resolvePunctuationGovernanceConfig(settings);
     settings.cjkPunctuationNormalizeEnabled = settings.cjkPunctuationNormalizeEnabled === true;
     if (settings.crossFloorRadarEnabled === undefined) settings.crossFloorRadarEnabled = true;
     settings.crossFloorRadarEnabled = settings.crossFloorRadarEnabled !== false;
+    settings.crossFloorConfig = resolveCrossFloorConfig(settings);
     if (settings.aiRewriteGuardEnabled === undefined) settings.aiRewriteGuardEnabled = true;
     settings.aiRewriteGuardEnabled = settings.aiRewriteGuardEnabled !== false;
+    const resolvedGuard = resolveAiGuardConfig(settings);
+    settings.aiGuardConfig = {
+        checkLength: resolvedGuard.checkLength,
+        checkEmpty: resolvedGuard.checkEmpty,
+        checkOilPatterns: resolvedGuard.checkOilPatterns,
+        sanitizeEmDash: resolvedGuard.sanitizeEmDash,
+    };
+    if (!Array.isArray(settings.aiGuardOilPatterns)) {
+        settings.aiGuardOilPatterns = null;
+    } else {
+        settings.aiGuardOilPatterns = settings.aiGuardOilPatterns.map((w) => String(w ?? '').trim()).filter(Boolean);
+    }
     if (settings.showFloorBadge === undefined) settings.showFloorBadge = true;
     settings.showFloorBadge = settings.showFloorBadge !== false;
     settings.flavorFullPresetSeeded = settings.flavorFullPresetSeeded === true;

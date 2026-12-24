@@ -318,17 +318,17 @@ const AI_UPGRADE_SUPPORTED_OPERATORS = new Set(['word_delete', 'hash_pool', 'cla
 
 const subruleModeUIMap = {
     simple: {
-        tip: '用大括号枚举同义词组合、用星号通配中间字词，每行一条规则。',
+        tip: '大括号 {词A|词B} 枚举多个候选字词，星号 * 匹配中间任意字词。\n每行写一条规则，适合覆盖同类变体。',
         targetPlaceholder: '每行一条简易组合规则',
         replacementPlaceholder: '每行一个候选词',
     },
     text: {
-        tip: '按字面词组精准匹配并优先匹配长词，用逗号或换行分隔多项。',
+        tip: '按字面词组精准匹配，同位置优先命中较长词组。\n多项用逗号或换行分隔，支持「词*权重」或重复写词来控制替换概率。',
         targetPlaceholder: '多个词组用逗号或换行分隔',
-        replacementPlaceholder: '多个候选词用逗号或换行分隔',
+        replacementPlaceholder: '逗号或换行分隔；可写「原词*3, 新词」控制概率',
     },
     regex: {
-        tip: '按正则表达式匹配文本，可用捕获组提取需要保留的句子主干。',
+        tip: '按标准正则表达式匹配文本，支持用圆括号捕获组提取要保留的句子主干。\n多条正则按行填写；替换项填完后需点右上角「按行识别」。',
         targetPlaceholder: '每行一条正则表达式',
         replacementPlaceholder: '每行一个替换模板，填写后点右上角按行识别',
         regexEditPlaceholder: '修改当前替换模板后，点右上角更新替换项',
@@ -337,57 +337,53 @@ const subruleModeUIMap = {
 
 const subruleOperatorUIMap = {
     clause_surgery: {
-        tip: '本地实时生效：命中独立短句且不超过字数上限时整句切除，自动向后句补齐主语并修正句尾标点。',
+        tip: '【本地实时 · 零 API】\n命中独立短句且不超过字数上限（且不含动作保护字）时，整句切除；若后句缺主语会自动补齐，并顺手修正句尾标点。',
         targetLabel: '附加查找词',
         showReplacement: false,
     },
     word_delete: {
-        tip: '本地实时生效：直接删掉命中的冗余修饰词，不替换同义词。',
+        tip: '【本地实时 · 零 API】\n直接删掉命中的冗余词或套话，不替换为同义词。配合下方「清理残余标点」可顺手消掉多余逗号。',
         targetLabel: '待删词组',
         showReplacement: false,
     },
     pattern_unwrap: {
-        tip: '本地实时生效：用正则拆掉固定句式外壳，只保留捕获组提取的核心主干。',
+        tip: '【本地实时 · 零 API】\n用正则捕获组拆掉固定句式外壳，只留下你在「保留主干」里指定的 $1/$2 核心内容。',
         targetLabel: '句壳正则',
         showReplacement: true,
         repLabel: '保留主干',
     },
     hash_pool: {
-        tip: '本地实时生效：从候选词池中按位置稳定轮换替换词，不在正文中留空。',
+        tip: '【本地实时 · 零 API】\n从候选词池中按比例抽词替换，不在正文留空。\n支持写「原词*3, 新词」或重复原词，抽中原词时静默保留不记改动。',
         targetLabel: '查找词组',
         showReplacement: true,
         repLabel: '候选词池',
     },
     obfuscate: {
-        tip: '本地离线生效：将命中词转为插符、同音字或拼音变形，常搭配仅上下文剥离防拦截。',
+        tip: '【本地实时 · 零 API】\n将敏感词转为插符、同音字或拼音变形。推荐把「生效位置」设为「仅提示词」，屏幕阅读不变，发给主模型时自动避敏。',
         targetLabel: '避敏词组',
         showReplacement: false,
     },
-    monitor_only: {
-        tip: '本地不删改原文，仅在楼层卡片中标出提醒；手动点击该楼 AI 润色时才会一并改写。',
-        targetLabel: '监测词句',
-        showReplacement: false,
-    },
     ai_rewrite: {
-        tip: '本地不直接删改；仅在开启自动副 API 改写或手动点该楼 AI 润色时，将命中整句交给副模型重写。',
-        targetLabel: '触发词句',
+        tip: '【智能监控 + 副 API 改写】\n本地绝不硬删改原文。\n· 关闭自动 AI 改写：零 API 开销，命中处归入楼层「智能监控」，可随时点该楼「AI 润色」统一改写。\n· 开启自动 AI 改写：收到回复后自动把命中处交副 API 一次自然重写。',
+        targetLabel: '监控 / 触发词句',
         showReplacement: false,
     },
 };
 
 const staticSubruleHelpTips = {
-    ai_upgrade: '不开启副 API 时按当前本地算子直接净化兜底；开启自动或手动 AI 润色时，改为把原句交给副模型自然重写。',
-    max_clause_len: '仅切除净字数不超过此上限的独立短句，超过字数的长分句自动放行以防误删剧情。',
-    guard_chars: '短句中只要包含这些动作或介词字，即视为有效剧情动作，跳过整句切除。',
-    skeletons: '按槽位顺序组合词根匹配短句变体，槽位之间用加号连接，可选槽位在末尾加问号。',
-    obfuscate_mode: '选择本地离线变形方式；仅插符避敏需要填写右侧自定义插符。',
-    ai_prompt: '仅在触发副 API 改写该句时追加给副模型参考，本地直接删改与平替不会读取此项；留空即按全局提示词处理。',
-    channel: '控制规则作用于屏幕正文、发送给主模型的上下文，或两者同时生效。',
-    pick_strategy: '稳定轮换保证同一楼层同一位置每次显示固定候选词不闪烁；随机选取每次重新抽词。',
-    skip_dialogue: '勾选后自动跳过中英文引号内的角色台词，仅净化旁白叙述。',
-    stitch_punct: '删词后若紧邻多余逗号或顿号，自动一并清理避免出现断句残标点。',
-    density_gate: '同一楼层命中达到设定次数后才开始净化，并可保留前几次原文不处理。',
-    protect_words: '填写包含目标短词但属于正常词汇的完整词组，命中保护词时自动跳过。',
+    ai_upgrade: '关闭副 API 或手动未触发时，先按当前本地算子实时处理兜底；\n触发副 API 改写（自动或手动点楼层 AI 润色）时，改由副模型结合上下文重写整句。\n右侧下拉框可限制为「仅全篇润色」时才交副 API 改写。',
+    max_clause_len: '仅当命中的独立短句（扣除标点后）字数不超过此上限时才整句切除；超过字数的长分句会自动放行，避免误删剧情。',
+    guard_chars: '短句中只要包含任意一个保护字（常见动作/介词字），即视为包含有效剧情动作，自动跳过整句切除。',
+    skeletons: '按顺序组合多个词根槽位，一键覆盖同类套句变体。\n语法：槽位之间用 + 连接，槽位内用 | 枚举同义词，末尾加 ? 表示该槽位可选。',
+    obfuscate_mode: '选择本地离线避敏变形方式：\n· 插符避敏：字间插入右侧自定义符号\n· 同音字混合：替换为近似同音字\n· 拼音类：转为无调/带调拼音或首字母',
+    replacements: '多个候选词用逗号或换行分隔。\n支持用「词*次数」（如重复写 3 次或写「原词*3, 新词」）设置权重，按独立份数抽签。\n把原词放入池中即可按比例静默保留不改，且不会在透视窗记为多余改动。',
+    ai_prompt: '仅在副 API 改写命中本条规则的句子时，作为针对性指令附给副模型；\n本地直接删改与词池平替不会读取此栏。留空则按副 API 全局提示词处理。',
+    channel: '与酒馆原生正则的「显示 / 提示词」概念完全一致：\n· 显示与提示词：屏幕显示会改，发给主模型的历史提示词也会改（最常用）。\n· 仅提示词：屏幕保留原文不动，仅发给主模型的历史提示词里洗净，不改本地聊天记录；适合避敏与防主模型复读套话。\n· 仅显示：只改屏幕给你看的样子，发给主模型的提示词仍送原文。',
+    pick_strategy: '· 稳定轮换：同一楼层同一位置每次渲染都固定抽到同一个候选词，刷新不闪烁，仍可在楼层角标点「换词」手切。\n· 随机选取：每次抽词按候选池权重实时随机。',
+    full_passage_only: '勾选后，本条智能改写规则在「精准局部改写」模式下不会送给副 API，也不会把无关句子塞进局部改写清单；\n仅当副 API 切换为「全篇润色」模式时才会高亮标注并参与整篇润色判断。',
+    skip_dialogue: '勾选后自动跳过中英文引号内的角色台词，只净化旁白叙述，保护角色说话习惯。',
+    stitch_punct: '删掉词语后，若紧挨着出现多余的逗号、顿号或重复标点，自动顺手清理避免断句残标点。',
+    protect_words: '填写包含查找词、但本身属于正常表达的完整词组（逗号分隔）。命中这些完整词时自动跳过本条规则。',
 };
 
 function resolveSubruleHelpTipText(tipKey) {
@@ -396,7 +392,8 @@ function resolveSubruleHelpTipText(tipKey) {
         return (subruleModeUIMap[mode] || subruleModeUIMap.simple).tip;
     }
     if (tipKey === 'operator') {
-        const operator = String($('#blai-modal-sub-operator').val() || 'hash_pool');
+        const rawOperator = String($('#blai-modal-sub-operator').val() || 'hash_pool');
+        const operator = rawOperator === 'monitor_only' ? 'ai_rewrite' : rawOperator;
         return (subruleOperatorUIMap[operator] || subruleOperatorUIMap.hash_pool).tip;
     }
     return staticSubruleHelpTips[tipKey] || '';
@@ -444,20 +441,26 @@ function validateRegexTargetField(options = {}) {
     return { ...result, uiMessage };
 }
 
+function normalizeModalOperatorValue(rawOperator) {
+    if (rawOperator === 'monitor_only') return 'ai_rewrite';
+    return SUBRULE_OPERATORS.includes(rawOperator) ? rawOperator : 'hash_pool';
+}
+
 function syncSubruleAiPromptVisibility(rawOperator) {
-    const operator = SUBRULE_OPERATORS.includes(rawOperator) ? rawOperator : 'hash_pool';
+    const operator = normalizeModalOperatorValue(rawOperator);
     const supportsAiUpgrade = AI_UPGRADE_SUPPORTED_OPERATORS.has(operator);
     $('#blai-modal-sub-ai-upgrade-wrap').prop('hidden', !supportsAiUpgrade);
     const aiUpgradeChecked = supportsAiUpgrade && $('#blai-modal-sub-ai-upgrade').prop('checked') === true;
-    const showAiPrompt = operator === 'ai_rewrite' || operator === 'monitor_only' || aiUpgradeChecked;
+    $('#blai-modal-sub-ai-upgrade-scope').prop('hidden', !aiUpgradeChecked);
+    $('#blai-modal-sub-full-passage-only-wrap').prop('hidden', operator !== 'ai_rewrite');
+    const showAiPrompt = operator === 'ai_rewrite' || aiUpgradeChecked;
     $('#blai-modal-sub-ai-prompt-field').prop('hidden', !showAiPrompt);
     $('#blai-modal-sub-ai-prompt').prop('disabled', !showAiPrompt);
 }
 
 function buildDraftSubRuleFromModal() {
     const mode = String($('#blai-modal-sub-mode').val() || 'simple');
-    const rawOp = String($('#blai-modal-sub-operator').val() || 'hash_pool');
-    const operator = SUBRULE_OPERATORS.includes(rawOp) ? rawOp : 'hash_pool';
+    const operator = normalizeModalOperatorValue(String($('#blai-modal-sub-operator').val() || 'hash_pool'));
     const rewriteMode = operator === 'ai_rewrite' ? 'ai' : 'program';
     const tStr = String($('#blai-modal-sub-target').val() || '');
     const existingSkeletons = $('#blai-modal-sub-skeletons').data('existing-skeletons') || [];
@@ -481,8 +484,11 @@ function buildDraftSubRuleFromModal() {
 
     const supportsAiUpgrade = AI_UPGRADE_SUPPORTED_OPERATORS.has(operator);
     const aiUpgrade = supportsAiUpgrade && $('#blai-modal-sub-ai-upgrade').prop('checked') === true;
-    const selectedChannel = operator === 'monitor_only'
-        ? 'monitor'
+    const aiScope = operator === 'ai_rewrite'
+        ? ($('#blai-modal-sub-full-passage-only').prop('checked') === true ? 'full_passage' : 'all')
+        : (aiUpgrade && String($('#blai-modal-sub-ai-upgrade-scope').val() || 'all') === 'full_passage' ? 'full_passage' : 'all');
+    const selectedChannel = operator === 'ai_rewrite'
+        ? 'both'
         : String($('#blai-modal-sub-channel').val() || 'both');
 
     const draftSub = {
@@ -499,12 +505,8 @@ function buildDraftSubRuleFromModal() {
         skipDialogue: $('#blai-modal-sub-skip-dialogue').prop('checked') === true,
         clauseSurgery: $('#blai-modal-sub-clause-surgery').prop('checked') === true,
         aiUpgrade,
+        aiScope,
         protectWords: parseProtectWordsInput($('#blai-modal-sub-protect-words').val()),
-        densityGate: {
-            enabled: $('#blai-modal-sub-density-enabled').prop('checked') === true,
-            minFloorHits: Number($('#blai-modal-sub-density-min').val()),
-            keepFirst: Number($('#blai-modal-sub-density-keep').val()),
-        },
         maxClauseLen: clampClauseMaxLen($('#blai-modal-sub-max-clause-len').val(), 16),
         guardChars: normalizeClauseGuardChars($('#blai-modal-sub-guard-chars').val()),
         skeletons,
@@ -586,7 +588,7 @@ function applySubruleObfuscateModeUI() {
 }
 
 function applySubruleOperatorUI(rawOperator) {
-    const operator = SUBRULE_OPERATORS.includes(rawOperator) ? rawOperator : 'hash_pool';
+    const operator = normalizeModalOperatorValue(rawOperator);
     const opConfig = subruleOperatorUIMap[operator] || subruleOperatorUIMap.hash_pool;
 
     $('#blai-modal-sub-target-label').text(opConfig.targetLabel);
@@ -601,13 +603,11 @@ function applySubruleOperatorUI(rawOperator) {
     $('#blai-modal-sub-rewrite-mode').val(isAi ? 'ai' : 'program');
     syncSubruleAiPromptVisibility(operator);
 
-    if (operator === 'monitor_only') {
-        $('#blai-modal-sub-channel').val('monitor');
-    } else if ($('#blai-modal-sub-channel').val() === 'monitor') {
+    if ($('#blai-modal-sub-channel').val() === 'monitor') {
         $('#blai-modal-sub-channel').val('both');
     }
 
-    const showChannel = operator !== 'monitor_only' && operator !== 'ai_rewrite';
+    const showChannel = operator !== 'ai_rewrite';
     const showPickStrategy = operator === 'hash_pool';
     $('#blai-modal-sub-channel-field').prop('hidden', !showChannel);
     $('#blai-modal-sub-pick-strategy-field').prop('hidden', !showPickStrategy);
@@ -617,7 +617,7 @@ function applySubruleOperatorUI(rawOperator) {
     if (operator === 'word_delete' || operator === 'clause_surgery') {
         $('#blai-modal-sub-clause-surgery').prop('checked', true);
     }
-    if (operator === 'hash_pool') {
+    if (operator === 'hash_pool' && !$('#blai-modal-sub-pick-strategy').val()) {
         $('#blai-modal-sub-pick-strategy').val('hash');
     }
     if (operator === 'pattern_unwrap' && $('#blai-modal-sub-mode').val() !== 'regex') {
@@ -954,32 +954,24 @@ export function bindRuleEvents() {
         syncLiveFloorsAfterRuleChange();
     });
 
-    $(document).off('click', '.blai-wb-channel-btn').on('click', '.blai-wb-channel-btn', function(e) {
+    $(document).off('click', 'button.blai-wb-channel-btn').on('click', 'button.blai-wb-channel-btn', function(e) {
         e.preventDefault();
         e.stopPropagation();
         const ruleIndex = Number($(this).attr('data-rule-index'));
         const subRuleIndex = Number($(this).attr('data-subrule-index'));
-        const nextChannel = String($(this).attr('data-next-channel') || 'both');
+        const rawNext = String($(this).attr('data-next-channel') || 'both');
+        const nextChannel = rawNext === 'prompt' || rawNext === 'display' ? rawNext : 'both';
         const rules = extension_settings[extensionName].rules || [];
         const targetSubRule = rules[ruleIndex]?.subRules?.[subRuleIndex];
         if (!targetSubRule) return;
 
         const gov = normalizeSubRuleGovernance(targetSubRule);
-        const nextOperator = nextChannel === 'monitor'
-            ? (gov.explicitOperator && gov.explicitOperator !== 'monitor_only' ? gov.explicitOperator : 'monitor_only')
-            : (gov.operator === 'monitor_only' ? 'word_delete' : gov.operator);
+        if (gov.isSmartAi) return;
 
         applyGovernanceToSubRule(targetSubRule, {
             ...gov,
-            operator: nextOperator,
             channel: nextChannel,
         });
-        if (nextChannel !== 'monitor' && targetSubRule.operator === 'monitor_only') {
-            delete targetSubRule.operator;
-        }
-        if (nextChannel === 'monitor') {
-            targetSubRule.channel = 'monitor';
-        }
         markRulesDataDirty();
         saveSettingsDebounced();
         renderTagsPreserveBatchSelection();
@@ -1196,11 +1188,6 @@ export function bindRuleEvents() {
         updateSubruleModalLivePreview();
     });
 
-    $(document).off('change', '#blai-modal-sub-density-enabled').on('change', '#blai-modal-sub-density-enabled', function() {
-        $('#blai-modal-sub-density-inputs').prop('hidden', !$(this).prop('checked'));
-        updateSubruleModalLivePreview();
-    });
-
     $(document).off('input', '#blai-modal-sub-target').on('input', '#blai-modal-sub-target', () => {
         if ($('#blai-modal-sub-mode').val() === 'regex') validateRegexTargetField();
         updateSubruleModalLivePreview();
@@ -1312,9 +1299,7 @@ export function bindRuleEvents() {
 
     $(document).off('click', '#blai-modal-sub-save').on('click', '#blai-modal-sub-save', function() {
         const mode = String($('#blai-modal-sub-mode').val() || 'simple');
-        const operator = SUBRULE_OPERATORS.includes(String($('#blai-modal-sub-operator').val() || ''))
-            ? String($('#blai-modal-sub-operator').val())
-            : 'hash_pool';
+        const operator = normalizeModalOperatorValue(String($('#blai-modal-sub-operator').val() || 'hash_pool'));
         const rewriteMode = operator === 'ai_rewrite' ? 'ai' : 'program';
         const tStr = String($('#blai-modal-sub-target').val() || '');
         const remarkStr = String($('#blai-modal-sub-remark').val() || '').trim();
@@ -1363,11 +1348,15 @@ export function bindRuleEvents() {
 
         const supportsAiUpgrade = AI_UPGRADE_SUPPORTED_OPERATORS.has(operator);
         const aiUpgrade = supportsAiUpgrade && $('#blai-modal-sub-ai-upgrade').prop('checked') === true;
-        const keepsAiPrompt = operator === 'ai_rewrite' || operator === 'monitor_only' || aiUpgrade;
+        const aiScope = operator === 'ai_rewrite'
+            ? ($('#blai-modal-sub-full-passage-only').prop('checked') === true ? 'full_passage' : 'all')
+            : (aiUpgrade && String($('#blai-modal-sub-ai-upgrade-scope').val() || 'all') === 'full_passage' ? 'full_passage' : 'all');
+        const keepsAiPrompt = operator === 'ai_rewrite' || aiUpgrade;
 
         const previousSubRule = rulesUiState.currentSubruleEditIndex >= 0
             ? rulesUiState.currentEditingSubrules[rulesUiState.currentSubruleEditIndex]
             : null;
+        const previousGov = previousSubRule ? normalizeSubRuleGovernance(previousSubRule) : null;
         const subRule = {
             targets,
             replacements,
@@ -1377,8 +1366,8 @@ export function bindRuleEvents() {
             aiPromptTemplate: keepsAiPrompt ? aiPromptTemplate : '',
             enabled: previousSubRule?.enabled !== false,
         };
-        const selectedChannel = operator === 'monitor_only'
-            ? 'monitor'
+        const selectedChannel = operator === 'ai_rewrite'
+            ? 'both'
             : String($('#blai-modal-sub-channel').val() || 'both');
 
         applyGovernanceToSubRule(subRule, {
@@ -1388,12 +1377,9 @@ export function bindRuleEvents() {
             skipDialogue: $('#blai-modal-sub-skip-dialogue').prop('checked') === true,
             clauseSurgery: $('#blai-modal-sub-clause-surgery').prop('checked') === true,
             aiUpgrade,
+            aiScope,
             protectWords: parseProtectWordsInput($('#blai-modal-sub-protect-words').val()),
-            densityGate: {
-                enabled: $('#blai-modal-sub-density-enabled').prop('checked') === true,
-                minFloorHits: Number($('#blai-modal-sub-density-min').val()),
-                keepFirst: Number($('#blai-modal-sub-density-keep').val()),
-            },
+            densityGate: previousGov?.densityGate?.enabled ? previousGov.densityGate : { enabled: false },
             maxClauseLen: clampClauseMaxLen($('#blai-modal-sub-max-clause-len').val(), 16),
             guardChars: normalizeClauseGuardChars($('#blai-modal-sub-guard-chars').val()),
             skeletons,

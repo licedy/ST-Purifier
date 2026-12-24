@@ -18,7 +18,7 @@ import { normalizeSubRuleGovernance } from '../rules/model.js';
 import { collectDialogueRanges, isMatchProtectedByDialogue } from '../governance/dialogue.js';
 import { isMatchProtectedByWords } from '../governance/punctuation.js';
 import { compileSkeletonToRegex } from '../governance/clauseSurgery.js';
-import { scanCrossFloorRepeats } from '../governance/crossFloorRadar.js';
+import { resolveCrossFloorConfig, scanCrossFloorRepeats } from '../governance/crossFloorRadar.js';
 
 export function getAiXmlScopeTag(aiSettings, settings = null) {
     if (aiSettings?.forceWholeMessage === true) {
@@ -160,7 +160,9 @@ export function compileAiMatchers(settings, options = {}) {
         ? options.useZhVariantCompat === true
         : settings.zhVariantCompatEnabled === true && isZhDictionaryReady(settings);
     const zhVariantOptions = options.zhVariantOptions || getZhVariantCompatOptions(settings);
-    const includeMonitor = options.includeMonitor === true;
+    const rewriteStyleMode = options.rewriteStyleMode === 'full_passage'
+        ? 'full_passage'
+        : 'targeted';
     const matchers = [];
 
     (settings.rules || []).forEach((rule, ruleIndex) => {
@@ -168,12 +170,11 @@ export function compileAiMatchers(settings, options = {}) {
         (rule.subRules || []).forEach((subRule, subRuleIndex) => {
             if (!subRule || subRule.enabled === false) return;
             const governance = normalizeSubRuleGovernance(subRule);
-            const isMonitorRule = governance.channel === 'monitor';
-            const isPureAiRule = subRule.rewriteMode === 'ai' || governance.operator === 'ai_rewrite';
-            const isHybridAiRule = !isPureAiRule && governance.aiUpgrade === true;
-            if (!isPureAiRule && !isHybridAiRule && !(includeMonitor && isMonitorRule)) return;
+            const isSmartAiRule = governance.isSmartAi === true;
+            const isHybridAiRule = !isSmartAiRule && governance.aiUpgrade === true;
+            if (!isSmartAiRule && !isHybridAiRule) return;
             if (governance.channel === 'prompt') return;
-            if (!includeMonitor && isMonitorRule) return;
+            if (governance.aiScope === 'full_passage' && rewriteStyleMode !== 'full_passage') return;
 
             const mode = subRule.mode || 'text';
             const targets = Array.isArray(subRule.targets) ? subRule.targets : [];
@@ -181,7 +182,7 @@ export function compileAiMatchers(settings, options = {}) {
             const ruleLabel = subRule.remark || rule.name || `合集 ${ruleIndex + 1}`;
             const rawPrompt = String(subRule.aiPromptTemplate || '').trim();
             let effectivePrompt = rawPrompt;
-            if (!effectivePrompt && isMonitorRule) {
+            if (!effectivePrompt && isSmartAiRule) {
                 effectivePrompt = `消除此处套话或陈旧意象（${rule.name || ruleLabel}），保留原句核心剧情动作与人物关系，改写得自然克制，严禁新添油腻修饰。`;
             } else if (!effectivePrompt && isHybridAiRule) {
                 const candidateHints = (governance.operator === 'hash_pool' || governance.operator === 'pattern_unwrap')
@@ -292,9 +293,11 @@ export function collectAiMatches(text, settings, aiSettings, options = {}) {
     if (plan.editableRanges.length === 0) return [];
     const matches = [];
 
+    const rewriteStyleMode = options.rewriteStyleMode
+        || (aiSettings?.rewriteStyleMode === 'full_passage' ? 'full_passage' : 'targeted');
     const matchers = Array.isArray(options.compiledMatchers)
         ? options.compiledMatchers
-        : compileAiMatchers(settings, options);
+        : compileAiMatchers(settings, { ...options, rewriteStyleMode });
     const anyNeedsDialogue = matchers.some((matcher) => matcher?.governance?.skipDialogue === true);
     const dialogueRanges = anyNeedsDialogue ? collectDialogueRanges(source) : [];
 
@@ -428,7 +431,8 @@ function locateMotifSpansInSource(source, editableRanges, dialogueRanges, candid
  * never prevent relocating back onto originalMes.
  */
 export function collectCrossFloorAiMatches(sourceText, chat, targetIndex, settings, aiSettings, options = {}) {
-    if (settings?.crossFloorRadarEnabled === false) return [];
+    const crossCfg = resolveCrossFloorConfig(settings);
+    if (settings?.crossFloorRadarEnabled === false || !crossCfg.includeInAiRewrite) return [];
     const source = String(sourceText || '');
     if (!source || !Array.isArray(chat) || !Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= chat.length) {
         return [];

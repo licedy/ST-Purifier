@@ -343,57 +343,108 @@ export function bindDiffEvents() {
         const summary = computeFloorDiagnosticSummary(chat, index, settings);
         if (!summary || (summary.totalAlertCount === 0 && summary.ignoredCount === 0)) return '';
 
-        const monitorHits = summary.radarItems.filter((item) => item.channel === 'monitor').length;
-        const promptOnlyHits = summary.radarItems.filter((item) => item.channel === 'prompt').length;
-        const crossFloorHits = summary.crossFloorItems.length;
+        const smartAiItems = summary.radarItems.filter((item) => item.channel !== 'prompt');
+        const promptOnlyItems = summary.radarItems.filter((item) => item.channel === 'prompt');
+        const crossFloorItems = summary.crossFloorItems || [];
+
         const badges = [];
-        if (crossFloorHits > 0) badges.push(`跨层复读 ${crossFloorHits} 处`);
-        if (monitorHits > 0) badges.push(`雷达监测 ${monitorHits} 处`);
-        if (promptOnlyHits > 0) badges.push(`仅不喂AI ${promptOnlyHits} 处`);
-        if (summary.ignoredCount > 0) badges.push(`已忽略 ${summary.ignoredCount} 处`);
+        if (crossFloorItems.length > 0) badges.push(`跨层复读 ${crossFloorItems.length}`);
+        if (smartAiItems.length > 0) badges.push(`智能改写 ${smartAiItems.length}`);
+        if (promptOnlyItems.length > 0) badges.push(`仅提示词 ${promptOnlyItems.length}`);
+        if (summary.ignoredCount > 0) badges.push(`已放行 ${summary.ignoredCount}`);
 
-        const crossItemsHtml = summary.crossFloorItems.map((item) => `
-            <div class="blai-diff-radar-item">
-                <div class="blai-diff-radar-item-head">
-                    <span class="blai-diff-radar-tag blai-diff-radar-tag-cross">${escapeHtml(item.label || '跨层复读')}</span>
-                    <strong>${escapeHtml(item.matchedText)}</strong>
-                    <button type="button" class="blai-diff-radar-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="在此楼层忽略该提示">忽略此处</button>
-                </div>
-                <div class="blai-diff-radar-snippet">${escapeHtml(item.snippet)}</div>
-            </div>
-        `).join('');
+        const sections = [];
 
-        const radarItemsHtml = summary.radarItems.map((item) => {
-            const channelLabel = item.channel === 'prompt' ? '仅不喂AI' : '雷达监测';
-            const subNote = item.remark ? ` · ${escapeHtml(item.remark)}` : '';
-            return `
-                <div class="blai-diff-radar-item">
-                    <div class="blai-diff-radar-item-head">
-                        <span class="blai-diff-radar-tag">${channelLabel}</span>
-                        <strong>${escapeHtml(item.ruleName)}${subNote}</strong>
-                        <button type="button" class="blai-diff-radar-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="在此楼层忽略该提示">忽略此处</button>
+        if (crossFloorItems.length > 0) {
+            const rows = crossFloorItems.map((item) => {
+                const kindTag = item.kind === 'opening-repeat'
+                    ? '<span class="blai-diff-radar-tag blai-diff-radar-tag-cross">起手</span>'
+                    : (item.kind === 'closing-repeat' ? '<span class="blai-diff-radar-tag blai-diff-radar-tag-cross">收尾</span>' : '');
+                const refText = Number.isInteger(item.sourceFloorIndex)
+                    ? `<span class="blai-diff-radar-ref">同 #${item.sourceFloorIndex}</span>`
+                    : '';
+                const phrase = escapeHtml(item.matchedText || item.rawPhrase || '');
+                return `
+                    <div class="blai-diff-radar-row">
+                        <div class="blai-diff-radar-row-main">
+                            ${kindTag}
+                            <strong class="blai-diff-radar-phrase">${phrase}</strong>
+                            ${refText}
+                        </div>
+                        <button type="button" class="blai-diff-radar-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="本楼放行此处提示">放行</button>
                     </div>
-                    <div class="blai-diff-radar-snippet">${escapeHtml(item.snippet)}</div>
+                `;
+            }).join('');
+            sections.push(`
+                <div class="blai-diff-radar-group">
+                    <div class="blai-diff-radar-group-head is-cross">跨层高频套路（${crossFloorItems.length}）</div>
+                    ${rows}
                 </div>
-            `;
-        }).join('');
+            `);
+        }
+
+        if (smartAiItems.length > 0) {
+            const rows = smartAiItems.map((item) => {
+                const scopeTag = item.aiScope === 'full_passage'
+                    ? '<span class="blai-diff-radar-tag">仅全篇</span>'
+                    : '';
+                const matched = escapeHtml(item.matchedText || item.snippet || '');
+                return `
+                    <div class="blai-diff-radar-row">
+                        <div class="blai-diff-radar-row-main">
+                            ${scopeTag}
+                            <strong class="blai-diff-radar-rule">${escapeHtml(item.ruleName)}</strong>
+                            <span class="blai-diff-radar-snippet">${matched}</span>
+                        </div>
+                        <button type="button" class="blai-diff-radar-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="本楼放行此处提示">放行</button>
+                    </div>
+                `;
+            }).join('');
+            sections.push(`
+                <div class="blai-diff-radar-group">
+                    <div class="blai-diff-radar-group-head">智能改写（${smartAiItems.length}）</div>
+                    ${rows}
+                </div>
+            `);
+        }
+
+        if (promptOnlyItems.length > 0) {
+            const rows = promptOnlyItems.map((item) => {
+                const matched = escapeHtml(item.matchedText || item.snippet || '');
+                return `
+                    <div class="blai-diff-radar-row">
+                        <div class="blai-diff-radar-row-main">
+                            <strong class="blai-diff-radar-rule">${escapeHtml(item.ruleName)}</strong>
+                            <span class="blai-diff-radar-snippet">${matched}</span>
+                        </div>
+                        <button type="button" class="blai-diff-radar-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="本楼放行此处提示">放行</button>
+                    </div>
+                `;
+            }).join('');
+            sections.push(`
+                <div class="blai-diff-radar-group">
+                    <div class="blai-diff-radar-group-head">仅提示词（${promptOnlyItems.length}）</div>
+                    ${rows}
+                </div>
+            `);
+        }
 
         const restoreIgnoredHtml = summary.ignoredCount > 0
-            ? `<div class="blai-diff-radar-footer"><button type="button" class="blai-diff-radar-clear" data-index="${index}">恢复本楼层已忽略的 ${summary.ignoredCount} 处提示</button></div>`
+            ? `<div class="blai-diff-radar-footer"><button type="button" class="blai-diff-radar-clear" data-index="${index}">恢复本楼已放行的 ${summary.ignoredCount} 处</button></div>`
             : '';
 
         const headerText = summary.totalAlertCount > 0
-            ? `味觉与复读雷达：命中 ${summary.totalAlertCount} 处`
-            : `味觉与复读雷达：已忽略 ${summary.ignoredCount} 处`;
+            ? `智能监控 · ${summary.totalAlertCount} 处`
+            : `智能监控 · 已放行 ${summary.ignoredCount} 处`;
 
         return `
             <details class="blai-diff-radar-bar">
                 <summary class="blai-diff-radar-summary">
                     <i class="fas fa-satellite-dish" aria-hidden="true"></i>
                     <span>${headerText}</span>
-                    <span class="blai-diff-radar-summary-meta">（${badges.join(' · ')}，点击展开）</span>
+                    <span class="blai-diff-radar-summary-meta">${badges.join(' · ')}</span>
                 </summary>
-                <div class="blai-diff-radar-list">${crossItemsHtml}${radarItemsHtml}${restoreIgnoredHtml}</div>
+                <div class="blai-diff-radar-list">${sections.join('')}${restoreIgnoredHtml}</div>
             </details>
         `;
     };
@@ -403,10 +454,7 @@ export function bindDiffEvents() {
         renderedSnapshot = null;
         const msg = getDiffMessageByIndex(index);
         if (!msg) { closeDiffModal(); return; }
-        const swipeIdx = getMessageSwipeIndex(msg);
-        const swipeTotal = Array.isArray(msg?.swipes) ? msg.swipes.length : 0;
-        const swipeSuffix = swipeIdx >= 0 && swipeTotal >= 1 ? ` · Swipe ${swipeIdx + 1}/${swipeTotal}` : '';
-        $('#blai-diff-modal .blai-diff-title-text').text(`#${index} 楼${swipeSuffix} · 净化前文透视`);
+        $('#blai-diff-modal .blai-diff-title-text').text(`#${index} 楼 · 净化前文透视`);
         const settings = extension_settings[extensionName];
         const meta = getMessageDiffMeta(msg);
         const mode = settings.diffViewMode || 'snippet';

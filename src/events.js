@@ -27,6 +27,9 @@ import { bindTourEvents } from './ui/tour.js';
 import { bindUiFontScaleEvents } from './ui/fontScale.js';
 import { bindClinicEvents } from './clinic/events.js';
 import { renderClinicWorkspace, syncClinicNavBadges } from './clinic/view.js';
+import { resolveCrossFloorConfig } from './governance/crossFloorRadar.js';
+import { DEFAULT_AI_OIL_PATTERNS, resolveAiGuardConfig } from './governance/aiGuard.js';
+import { DEFAULT_PUNCTUATION_GOVERNANCE } from './governance/punctuation.js';
 
 export function bindEvents() {
     const { extension_settings, saveSettingsDebounced, eventSource } = getAppContext();
@@ -35,6 +38,7 @@ export function bindEvents() {
         updateLegacyPurifierWarning();
         syncPromptChannelToggle();
         syncAllGovernanceSwitches();
+        syncGovernanceDetailControls();
         showResponsivePage('overview');
         renderTags();
         renderScopeTagsModal();
@@ -52,8 +56,21 @@ export function bindEvents() {
         e.preventDefault();
         const pageId = String($(this).attr('data-page-target') || 'overview');
         showResponsivePage(pageId);
-        if (pageId === 'clean') renderScopeTagsModal();
+        if (pageId === 'clean') {
+            renderScopeTagsModal();
+            syncGovernanceDetailControls();
+        }
         if (pageId === 'clinic') renderClinicWorkspace(extension_settings[extensionName]);
+    });
+
+    $(document).off('click', '#blai-open-gov-settings-btn').on('click', '#blai-open-gov-settings-btn', function(e) {
+        e.preventDefault();
+        showResponsivePage('clean');
+        renderScopeTagsModal();
+        syncGovernanceDetailControls();
+        window.setTimeout(() => {
+            document.getElementById('blai-clean-governance-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 40);
     });
 
     $(document).off('click', '#blai-purifier-popup [data-blai-click-proxy]').on('click', '#blai-purifier-popup [data-blai-click-proxy]', function(e) {
@@ -160,8 +177,8 @@ export function bindEvents() {
         const floorBadge = settings.showFloorBadge !== false;
         syncGovernanceSwitch('#blai-punctuation-gov-toggle', punctGov, '标点防泛滥治理');
         syncGovernanceSwitch('#blai-cjk-punct-norm-toggle', cjkPunct, 'Claude 正文英文标点转中文');
-        syncGovernanceSwitch('#blai-cross-floor-radar-toggle', radarGov, '跨楼层复读雷达与防传染');
-        syncGovernanceSwitch('#blai-ai-guard-toggle', aiGuard, 'AI 改写防复油二次校验');
+        syncGovernanceSwitch('#blai-cross-floor-radar-toggle', radarGov, '跨楼层防复读与高频套路');
+        syncGovernanceSwitch('#blai-ai-guard-toggle', aiGuard, '副 API 防复油二次校验');
         syncGovernanceSwitch('#blai-floor-badge-toggle', floorBadge, '楼层尾轻量诊断角标');
         syncOverviewGovTile('promptChannelEnabled', settings.promptChannelEnabled !== false);
         syncOverviewGovTile('punctuationGovernanceEnabled', punctGov);
@@ -171,6 +188,45 @@ export function bindEvents() {
         syncOverviewGovTile('showFloorBadge', floorBadge);
     };
     syncAllGovernanceSwitches();
+
+    const clampInt = (val, fallback, min, max) => {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return fallback;
+        return Math.max(min, Math.min(max, Math.round(n)));
+    };
+
+    const syncGovernanceDetailControls = () => {
+        const punct = {
+            ...DEFAULT_PUNCTUATION_GOVERNANCE,
+            ...(settings.punctuationGovernance || {}),
+        };
+        $('#blai-punct-max-dashes').val(clampInt(punct.maxDashesPerFloor, 2, 0, 20));
+        $('#blai-punct-max-ellipses').val(clampInt(punct.maxEllipsesPerFloor, 3, 0, 20));
+        $('#blai-punct-max-exclamations').val(clampInt(punct.maxExclamationsPerFloor, 3, 0, 20));
+        $('#blai-punct-skip-dialogue').prop('checked', punct.skipDialogue !== false);
+
+        const crossCfg = resolveCrossFloorConfig(settings);
+        $('#blai-cross-window-size').val(crossCfg.windowSize);
+        $('#blai-cross-min-motif-len').val(crossCfg.minMotifLen);
+        $('#blai-cross-max-motifs').val(crossCfg.maxMotifs);
+        $('#blai-cross-detect-opening').prop('checked', crossCfg.detectOpening);
+        $('#blai-cross-detect-closing').prop('checked', crossCfg.detectClosing);
+        $('#blai-cross-detect-motifs').prop('checked', crossCfg.detectMotifs);
+        $('#blai-cross-show-badge').prop('checked', crossCfg.showInFloorBadge);
+        $('#blai-cross-prompt-mask').prop('checked', crossCfg.promptMaskEnabled);
+        $('#blai-cross-include-ai').prop('checked', crossCfg.includeInAiRewrite);
+
+        const guardCfg = resolveAiGuardConfig(settings);
+        $('#blai-guard-check-length').prop('checked', guardCfg.checkLength);
+        $('#blai-guard-check-empty').prop('checked', guardCfg.checkEmpty);
+        $('#blai-guard-check-oil').prop('checked', guardCfg.checkOilPatterns);
+        $('#blai-guard-sanitize-dash').prop('checked', guardCfg.sanitizeEmDash);
+        const oilList = Array.isArray(settings.aiGuardOilPatterns)
+            ? settings.aiGuardOilPatterns
+            : DEFAULT_AI_OIL_PATTERNS;
+        $('#blai-ai-guard-oil-words').val(oilList.join('，'));
+    };
+    syncGovernanceDetailControls();
 
     const syncComposerButtonToggle = () => {
         const enabled = settings.showComposerAiRewriteButton === true;
@@ -289,6 +345,66 @@ export function bindEvents() {
     $(document).off('click', '#blai-floor-badge-toggle').on('click', '#blai-floor-badge-toggle', function(e) {
         e.preventDefault();
         toggleGovernanceSettingByKey('showFloorBadge');
+    });
+
+    const savePunctGovDetails = () => {
+        settings.punctuationGovernance = {
+            ...DEFAULT_PUNCTUATION_GOVERNANCE,
+            ...(settings.punctuationGovernance || {}),
+            maxDashesPerFloor: clampInt($('#blai-punct-max-dashes').val(), 2, 0, 20),
+            maxEllipsesPerFloor: clampInt($('#blai-punct-max-ellipses').val(), 3, 0, 20),
+            maxExclamationsPerFloor: clampInt($('#blai-punct-max-exclamations').val(), 3, 0, 20),
+            skipDialogue: $('#blai-punct-skip-dialogue').prop('checked') === true,
+        };
+        saveSettingsDebounced();
+        reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
+    };
+    $(document)
+        .off('change', '#blai-punct-max-dashes, #blai-punct-max-ellipses, #blai-punct-max-exclamations, #blai-punct-skip-dialogue')
+        .on('change', '#blai-punct-max-dashes, #blai-punct-max-ellipses, #blai-punct-max-exclamations, #blai-punct-skip-dialogue', savePunctGovDetails);
+
+    const saveCrossFloorDetails = () => {
+        settings.crossFloorConfig = {
+            windowSize: clampInt($('#blai-cross-window-size').val(), 4, 2, 10),
+            minMotifLen: clampInt($('#blai-cross-min-motif-len').val(), 4, 4, 10),
+            maxMotifs: clampInt($('#blai-cross-max-motifs').val(), 6, 1, 12),
+            detectOpening: $('#blai-cross-detect-opening').prop('checked') === true,
+            detectClosing: $('#blai-cross-detect-closing').prop('checked') === true,
+            detectMotifs: $('#blai-cross-detect-motifs').prop('checked') === true,
+            showInFloorBadge: $('#blai-cross-show-badge').prop('checked') === true,
+            promptMaskEnabled: $('#blai-cross-prompt-mask').prop('checked') === true,
+            includeInAiRewrite: $('#blai-cross-include-ai').prop('checked') === true,
+        };
+        saveSettingsDebounced();
+        injectDiffButtons();
+    };
+    $(document)
+        .off('change', '#blai-cross-window-size, #blai-cross-min-motif-len, #blai-cross-max-motifs, #blai-cross-detect-opening, #blai-cross-detect-closing, #blai-cross-detect-motifs, #blai-cross-show-badge, #blai-cross-prompt-mask, #blai-cross-include-ai')
+        .on('change', '#blai-cross-window-size, #blai-cross-min-motif-len, #blai-cross-max-motifs, #blai-cross-detect-opening, #blai-cross-detect-closing, #blai-cross-detect-motifs, #blai-cross-show-badge, #blai-cross-prompt-mask, #blai-cross-include-ai', saveCrossFloorDetails);
+
+    const saveAiGuardDetails = () => {
+        settings.aiGuardConfig = {
+            checkLength: $('#blai-guard-check-length').prop('checked') === true,
+            checkEmpty: $('#blai-guard-check-empty').prop('checked') === true,
+            checkOilPatterns: $('#blai-guard-check-oil').prop('checked') === true,
+            sanitizeEmDash: $('#blai-guard-sanitize-dash').prop('checked') === true,
+        };
+        const rawWords = String($('#blai-ai-guard-oil-words').val() || '')
+            .split(/[,，、\r\n]+/)
+            .map((w) => w.trim())
+            .filter(Boolean);
+        settings.aiGuardOilPatterns = [...new Set(rawWords)];
+        saveSettingsDebounced();
+    };
+    $(document)
+        .off('change', '#blai-guard-check-length, #blai-guard-check-empty, #blai-guard-check-oil, #blai-guard-sanitize-dash, #blai-ai-guard-oil-words')
+        .on('change', '#blai-guard-check-length, #blai-guard-check-empty, #blai-guard-check-oil, #blai-guard-sanitize-dash, #blai-ai-guard-oil-words', saveAiGuardDetails);
+
+    $(document).off('click', '#blai-ai-guard-oil-reset').on('click', '#blai-ai-guard-oil-reset', function(e) {
+        e.preventDefault();
+        settings.aiGuardOilPatterns = null;
+        $('#blai-ai-guard-oil-words').val(DEFAULT_AI_OIL_PATTERNS.join('，'));
+        saveSettingsDebounced();
     });
 
     $(document).off('click', '.blai-persona-description-protect-toggle').on('click', '.blai-persona-description-protect-toggle', function(e) {

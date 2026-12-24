@@ -5,6 +5,7 @@
 
 import { extensionName } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
+import { getCurrentChatIdentity } from '../host/context.js';
 import { getMessageDomNode, isTrackableMessageDomNode, resolveMessageIndexFromDomNode } from '../dom/message.js';
 import { isAssistantMessage, getLatestTrackableDiffIndices } from '../diff/tracking.js';
 import { getMessageDiffMeta, isMessageDiffReverted } from '../diff/messageMeta.js';
@@ -15,12 +16,13 @@ import { markHostChatDirtyFromIndex } from '../integrations/tauriTavern.js';
 import { reconcileFloorAtIndex, toggleFloorRevertAtIndex } from '../chat/cleanse.js';
 import { getMessageDiffBranchKey, getMessageSwipeIndex } from '../chat/messageBranch.js';
 import { requestManualAiRewriteForMessage } from '../aiRewrite/index.js';
+import { getFloorAiRewriteStatus } from '../aiRewrite/state.js';
 import { inspectScopedFloorGovernance } from '../rules/engine.js';
 import { getOperatorDisplayLabel } from '../rules/model.js';
 import { openSubRuleEditorFromFloor } from '../rules/events.js';
 import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
 import { scanGovernanceRadar } from './radar.js';
-import { scanCrossFloorRepeats } from './crossFloorRadar.js';
+import { resolveCrossFloorConfig, scanCrossFloorRepeats } from './crossFloorRadar.js';
 import {
     addFloorIgnoredFingerprint,
     buildRadarHitFingerprint,
@@ -46,6 +48,8 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         swipeCount: 0,
         hasDiffChange: false,
         hasAiChange: false,
+        aiStatus: 'idle',
+        aiErrorMessage: '',
         isReverted: false,
         ruleHits: [],
         activeRuleHitCount: 0,
@@ -110,13 +114,25 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         }))
         .filter((item) => !ignored.has(item.fingerprint));
 
-    const crossFloorReport = settings?.crossFloorRadarEnabled !== false
+    const crossCfg = resolveCrossFloorConfig(settings);
+    const crossFloorReport = settings?.crossFloorRadarEnabled !== false && crossCfg.showInFloorBadge
         ? scanCrossFloorRepeats(chat, index, settings, {
             ...scanOptions,
             ignoredFingerprints: ignored,
         })
         : { items: [] };
     const crossFloorItems = Array.isArray(crossFloorReport?.items) ? crossFloorReport.items : [];
+
+    const aiStatusEntry = getFloorAiRewriteStatus(getCurrentChatIdentity(), index, branchKey);
+    let aiStatus = 'idle';
+    if (aiStatusEntry?.status === 'running') {
+        aiStatus = 'running';
+    } else if (aiStatusEntry?.status === 'failed') {
+        aiStatus = 'failed';
+    } else if (aiStatusEntry?.status === 'done' || hasAiChange) {
+        aiStatus = 'done';
+    }
+    const aiErrorMessage = aiStatus === 'failed' ? String(aiStatusEntry?.errorMessage || '') : '';
 
     const totalAlertCount = radarItems.length + crossFloorItems.length;
     const ignoredCount = ignored.size;
@@ -128,7 +144,9 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         || activeRuleHitCount > 0
         || punctFixedCount > 0
         || totalAlertCount > 0
-        || pinMutationCount > 0;
+        || pinMutationCount > 0
+        || aiStatus === 'running'
+        || aiStatus === 'failed';
 
     return {
         shouldRender,
@@ -137,6 +155,8 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         swipeCount,
         hasDiffChange,
         hasAiChange,
+        aiStatus,
+        aiErrorMessage,
         isReverted,
         ruleHits,
         activeRuleHitCount,
@@ -227,43 +247,72 @@ function renderRuleHitRow(index, hit) {
     `;
 }
 
-function renderSwipeCompactTag(summary) {
-    if (!Number.isInteger(summary?.swipeIndex) || summary.swipeIndex < 0 || !(summary.swipeCount > 1)) {
-        return '';
+function resolveAiPolishUiState(aiStatus) {
+    if (aiStatus === 'running') {
+        return {
+            stateClass: 'is-running',
+            stateText: '润色中…',
+            btnText: '润色中…',
+            disabledAttr: ' disabled',
+        };
     }
-    return ` <span class="blai-floor-swipe-pill is-multi">${summary.swipeIndex + 1}/${summary.swipeCount}</span>`;
+    if (aiStatus === 'done') {
+        return {
+            stateClass: 'is-done',
+            stateText: '已润色',
+            btnText: '重新润色',
+            disabledAttr: '',
+        };
+    }
+    if (aiStatus === 'failed') {
+        return {
+            stateClass: 'is-failed',
+            stateText: '润色失败',
+            btnText: '重试润色',
+            disabledAttr: '',
+        };
+    }
+    return {
+        stateClass: 'is-idle',
+        stateText: '未润色',
+        btnText: 'AI 润色',
+        disabledAttr: '',
+    };
 }
 
 function renderBadgeMarkup(index, summary) {
     const punctFixedCount = Number(summary.punctStats?.totalFixed) || 0;
     const totalPurified = summary.activeRuleHitCount + punctFixedCount;
-    const swipeTagHtml = renderSwipeCompactTag(summary);
+    const aiUi = resolveAiPolishUiState(summary.aiStatus);
     const statusParts = [];
 
     if (summary.isReverted) {
-        statusParts.push('已撤回');
+        statusParts.push('<span>已撤回</span>');
     } else {
-        if (summary.hasAiChange) statusParts.push('AI润');
+        statusParts.push(`<span class="blai-floor-ai-state ${aiUi.stateClass}">${aiUi.stateText}</span>`);
         if (totalPurified > 0 || summary.hasDiffChange) {
-            statusParts.push(`净 ${Math.max(totalPurified, summary.hasDiffChange ? 1 : 0)}`);
+            statusParts.push(`<span>净化 ${Math.max(totalPurified, summary.hasDiffChange ? 1 : 0)}</span>`);
         }
         if (summary.totalAlertCount > 0) {
-            statusParts.push(`测 ${summary.totalAlertCount}`);
+            statusParts.push(`<span>监控 ${summary.totalAlertCount}</span>`);
         }
         if (summary.ignoredRuleHitCount > 0) {
-            statusParts.push(`放 ${summary.ignoredRuleHitCount}`);
+            statusParts.push(`<span>放行 ${summary.ignoredRuleHitCount}</span>`);
         }
     }
 
-    const kickerHtml = `#${index}${swipeTagHtml}`
+    const kickerHtml = `#${index}`
         + (statusParts.length > 0
             ? ` <span class="blai-floor-sep" aria-hidden="true">·</span> `
-                + statusParts.map(escapeHtml).join(' <span class="blai-floor-sep" aria-hidden="true">·</span> ')
+                + statusParts.join(' <span class="blai-floor-sep" aria-hidden="true">·</span> ')
             : '');
 
     const revertBtnLabel = summary.isReverted ? '恢复' : '撤回';
     const clearPinsBtn = summary.pinMutationCount > 0
         ? `<button type="button" class="blai-floor-clear-pins" data-index="${index}">重置(${summary.pinMutationCount})</button>`
+        : '';
+    const aiErrorBannerHtml = summary.aiStatus === 'failed' && summary.aiErrorMessage
+        ? `<div class="blai-floor-ai-error">润色失败：${escapeHtml(summary.aiErrorMessage)}</div>`
         : '';
 
     if (summary.isReverted) {
@@ -274,9 +323,10 @@ function renderBadgeMarkup(index, summary) {
             <div class="blai-floor-badge-body">
                 <div class="blai-floor-badge-toolbar">
                     <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
-                    <button type="button" class="blai-floor-ai-polish" data-index="${index}">AI 润色</button>
+                    <button type="button" class="blai-floor-ai-polish ${aiUi.stateClass}" data-index="${index}"${aiUi.disabledAttr}>${aiUi.btnText}</button>
                     <button type="button" class="blai-floor-open-diff" data-index="${index}">透视</button>
                 </div>
+                ${aiErrorBannerHtml}
                 <div class="blai-floor-badge-empty">已恢复原文显示。</div>
             </div>
         `;
@@ -299,16 +349,16 @@ function renderBadgeMarkup(index, summary) {
         const kindTag = item.kind === 'opening-repeat'
             ? '<span class="blai-floor-cross-kind">起手</span>'
             : (item.kind === 'closing-repeat' ? '<span class="blai-floor-cross-kind">收尾</span>' : '');
-        const floorRef = Number.isInteger(item.sourceFloorIndex) ? `#${item.sourceFloorIndex}` : '';
+        const floorRef = Number.isInteger(item.sourceFloorIndex) ? `同 #${item.sourceFloorIndex}` : '';
         const phraseText = escapeHtml(item.matchedText || item.rawPhrase || '');
         return `
             <div class="blai-floor-badge-row">
                 <div class="blai-floor-badge-row-main">
-                    ${floorRef ? `<span class="blai-floor-cross-floor">${escapeHtml(floorRef)}</span>` : ''}
                     ${kindTag}
                     <span class="blai-floor-badge-snippet">${phraseText}</span>
+                    ${floorRef ? `<span class="blai-floor-cross-floor">${escapeHtml(floorRef)}</span>` : ''}
                 </div>
-                <button type="button" class="blai-floor-pin-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}">忽略</button>
+                <button type="button" class="blai-floor-pin-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}">放行</button>
             </div>
         `;
     }).join('');
@@ -326,7 +376,9 @@ function renderBadgeMarkup(index, summary) {
         const ruleBtn = canJump
             ? `<button type="button" class="blai-floor-monitor-rule blai-floor-jump-rule" data-rule-index="${item.ruleIndex}" data-subrule-index="${item.subRuleIndex}" title="点击直接编辑该条规则">${escapeHtml(item.ruleName)}</button>`
             : `<strong class="blai-floor-monitor-rule">${escapeHtml(item.ruleName)}</strong>`;
-        const channelBadge = item.channel === 'prompt' ? '<span class="blai-floor-cross-kind">不喂AI</span>' : '';
+        const channelBadge = item.channel === 'prompt'
+            ? '<span class="blai-floor-cross-kind">仅提示词</span>'
+            : (item.aiScope === 'full_passage' ? '<span class="blai-floor-cross-kind">仅全篇</span>' : '');
         return `
             <div class="blai-floor-badge-row">
                 <div class="blai-floor-badge-row-main">
@@ -334,19 +386,19 @@ function renderBadgeMarkup(index, summary) {
                     ${ruleBtn}
                     <span class="blai-floor-badge-snippet">${escapeHtml(item.matchedText || item.snippet)}</span>
                 </div>
-                <button type="button" class="blai-floor-pin-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}">忽略</button>
+                <button type="button" class="blai-floor-pin-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}">放行</button>
             </div>
         `;
     }).join('');
 
     const radarSectionHtml = radarRows
         ? `<div class="blai-floor-section">
-                <div class="blai-floor-section-head">监测提醒</div>
+                <div class="blai-floor-section-head">智能监控</div>
                 <div class="blai-floor-badge-list">${radarRows}</div>
            </div>`
         : '';
 
-    const fallbackEmptyHtml = (!hitsSectionHtml && !crossSectionHtml && !radarSectionHtml)
+    const fallbackEmptyHtml = (!hitsSectionHtml && !crossSectionHtml && !radarSectionHtml && !aiErrorBannerHtml)
         ? '<div class="blai-floor-badge-empty">暂无待处理项。</div>'
         : '';
 
@@ -356,11 +408,12 @@ function renderBadgeMarkup(index, summary) {
         </summary>
         <div class="blai-floor-badge-body">
             <div class="blai-floor-badge-toolbar">
-                <button type="button" class="blai-floor-ai-polish" data-index="${index}">AI 润色</button>
+                <button type="button" class="blai-floor-ai-polish ${aiUi.stateClass}" data-index="${index}"${aiUi.disabledAttr}>${aiUi.btnText}</button>
                 <button type="button" class="blai-floor-open-diff" data-index="${index}">透视</button>
                 <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
                 ${clearPinsBtn}
             </div>
+            ${aiErrorBannerHtml}
             ${hitsSectionHtml}
             ${crossSectionHtml}
             ${radarSectionHtml}

@@ -76,6 +76,7 @@ export function parseInputToWords(text, mode = 'text', options = {}) {
 
 export const SUBRULE_CHANNELS = ['both', 'prompt', 'display', 'monitor'];
 export const SUBRULE_PICK_STRATEGIES = ['random', 'hash'];
+export const SUBRULE_AI_SCOPES = ['all', 'full_passage'];
 export const SUBRULE_OPERATORS = [
     'clause_surgery',
     'word_delete',
@@ -85,6 +86,35 @@ export const SUBRULE_OPERATORS = [
     'monitor_only',
     'ai_rewrite',
 ];
+
+const MAX_WEIGHTED_REPEAT = 20;
+
+/**
+ * Expands weighted shorthand entries (e.g. `一会儿*3` or `一会儿×3`) in non-regex replacement pools,
+ * while preserving explicit duplicate entries (e.g. `一会儿, 一会儿, 一会儿, 片刻`) as independent slots.
+ * @param {string[]} replacements
+ * @param {string} [mode='text']
+ * @returns {string[]}
+ */
+export function expandWeightedReplacements(replacements = [], mode = 'text') {
+    const list = Array.isArray(replacements) ? replacements : [];
+    if (mode === 'regex' || list.length === 0) return [...list];
+    const expanded = [];
+    for (const rawItem of list) {
+        const text = String(rawItem ?? '');
+        const weightMatch = text.match(/^(.+?)\s*[*×]\s*(\d+)$/u);
+        if (weightMatch) {
+            const word = weightMatch[1].trim();
+            const count = Math.min(Math.max(Number.parseInt(weightMatch[2], 10) || 1, 1), MAX_WEIGHTED_REPEAT);
+            if (word) {
+                for (let i = 0; i < count; i++) expanded.push(word);
+                continue;
+            }
+        }
+        expanded.push(text);
+    }
+    return expanded;
+}
 
 export { OBFUSCATE_MODES };
 
@@ -141,8 +171,8 @@ export function getOperatorDisplayLabel(operator) {
         case 'pattern_unwrap': return '句壳拆解';
         case 'hash_pool': return '词池平替';
         case 'obfuscate': return '避敏混淆';
-        case 'monitor_only': return '软八股监测';
-        case 'ai_rewrite': return '副API润色';
+        case 'monitor_only': return '智能改写';
+        case 'ai_rewrite': return '智能改写';
         default: return '词池平替';
     }
 }
@@ -181,6 +211,14 @@ export function normalizeSubRuleGovernance(sub = {}) {
         || effectiveOperator === 'pattern_unwrap';
     const rawAiUpgrade = source.aiUpgrade ?? source.governance?.aiUpgrade;
     const aiUpgrade = supportsAiUpgrade && rawAiUpgrade === true && channel !== 'prompt' && channel !== 'monitor';
+    const isSmartAi = effectiveOperator === 'ai_rewrite'
+        || effectiveOperator === 'monitor_only'
+        || source.rewriteMode === 'ai'
+        || channel === 'monitor';
+    const rawAiScope = source.aiScope ?? source.governance?.aiScope;
+    const aiScope = (isSmartAi || aiUpgrade) && rawAiScope === 'full_passage'
+        ? 'full_passage'
+        : 'all';
 
     return {
         operator: effectiveOperator,
@@ -191,6 +229,8 @@ export function normalizeSubRuleGovernance(sub = {}) {
         clauseSurgery,
         protectWords,
         aiUpgrade,
+        aiScope,
+        isSmartAi,
         densityGate: {
             enabled: gateEnabled,
             minFloorHits,
@@ -241,6 +281,9 @@ export function applyGovernanceToSubRule(sub, rawGovernance = {}) {
 
     if (gov.aiUpgrade) sub.aiUpgrade = true;
     else delete sub.aiUpgrade;
+
+    if (gov.aiScope === 'full_passage') sub.aiScope = 'full_passage';
+    else delete sub.aiScope;
 
     if (gov.protectWords.length > 0) sub.protectWords = gov.protectWords;
     else delete sub.protectWords;
@@ -308,6 +351,7 @@ export function canonicalizeSubRuleForComparison(sub = {}) {
         operator: gov.operator,
         channel: gov.channel,
         aiUpgrade: gov.aiUpgrade === true,
+        aiScope: gov.aiScope,
         remark: String(source.remark ?? '').trim(),
         targets,
         replacements,

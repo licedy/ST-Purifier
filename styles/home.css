@@ -1101,34 +1101,82 @@
 }
 
 #blai-subrule-edit-modal .blai-subrule-field {
-    margin-bottom: 10px !important;
+    margin-bottom: 11px !important;
+}
+
+#blai-subrule-edit-modal .blai-field-label {
+    font-size: calc(12.5px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 640 !important;
+    color: var(--text-secondary) !important;
+}
+
+#blai-subrule-edit-modal .blai-input:not(.blai-subrule-mode-select),
+#blai-subrule-edit-modal .blai-textarea {
+    background: color-mix(in srgb, var(--bg-base) 76%, var(--bg-surface)) !important;
+    border: 1px solid color-mix(in srgb, var(--text-main) 20%, var(--border-color)) !important;
+    border-radius: 9px !important;
+    padding: 8px 11px !important;
+    color: var(--text-main) !important;
+    box-shadow: inset 0 1px 2px color-mix(in srgb, var(--text-main) 5%, transparent) !important;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease !important;
+}
+
+#blai-subrule-edit-modal .blai-input:not(.blai-subrule-mode-select):hover,
+#blai-subrule-edit-modal .blai-textarea:hover {
+    border-color: color-mix(in srgb, var(--accent-color) 42%, var(--border-color)) !important;
+}
+
+#blai-subrule-edit-modal .blai-input:not(.blai-subrule-mode-select):focus,
+#blai-subrule-edit-modal .blai-textarea:focus {
+    outline: none !important;
+    border-color: var(--accent-color) !important;
+    background: var(--bg-base) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 16%, transparent) !important;
+}
+
+#blai-subrule-edit-modal select.blai-input:not(.blai-subrule-mode-select) {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    cursor: pointer !important;
+    padding-right: 32px !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%236c7080' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 10px center !important;
+    background-size: 12px 12px !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-inline-select {
+    width: auto !important;
+    min-width: 112px !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 2px 26px 2px 9px !important;
+    font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+    border-radius: 8px !important;
 }
 
 #blai-subrule-edit-modal .blai-textarea {
-    min-height: 92px !important;
+    min-height: 62px !important;
     resize: vertical !important;
+    line-height: 1.48 !important;
 }
 
 #blai-subrule-edit-modal .blai-subrule-operator-panel {
     margin: 0 0 12px !important;
     padding: 12px !important;
-    border: 1px solid var(--border-color) !important;
+    border: 1px solid color-mix(in srgb, var(--text-main) 14%, var(--border-color)) !important;
     border-radius: 10px !important;
-    background: color-mix(in srgb, var(--bg-surface) 95%, var(--text-main) 3%) !important;
+    background: color-mix(in srgb, var(--bg-surface) 92%, var(--text-main) 4%) !important;
     display: flex !important;
     flex-direction: column !important;
     gap: 10px !important;
 }
 
-#blai-subrule-edit-modal .blai-subrule-operator-panel[hidden] {
-    display: none !important;
-}
-
 #blai-subrule-edit-modal .blai-subrule-governance {
     margin: 0 0 12px !important;
-    border: 1px solid var(--border-color) !important;
+    border: 1px solid color-mix(in srgb, var(--text-main) 15%, var(--border-color)) !important;
     border-radius: 10px !important;
-    background: color-mix(in srgb, var(--bg-surface) 95%, var(--text-main) 3%) !important;
+    background: color-mix(in srgb, var(--bg-surface) 92%, var(--text-main) 4%) !important;
     overflow: hidden !important;
 }
 
@@ -1139,9 +1187,14 @@
     padding: 10px 12px !important;
     cursor: pointer !important;
     font-size: calc(13px * var(--blai-ui-font-scale, 1)) !important;
-    font-weight: 600 !important;
+    font-weight: 680 !important;
     color: var(--text-main) !important;
     list-style: none !important;
+    transition: background-color 0.14s ease !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-summary:hover {
+    background: color-mix(in srgb, var(--accent-color) 7%, transparent) !important;
 }
 
 #blai-subrule-edit-modal .blai-subrule-gov-summary::-webkit-details-marker {
@@ -1152,7 +1205,7 @@
     display: flex !important;
     flex-direction: column !important;
     gap: 10px !important;
-    padding: 10px 12px 12px !important;
+    padding: 11px 12px 12px !important;
     border-top: 1px solid var(--border-color) !important;
 }
 
@@ -1172,42 +1225,37 @@
 #blai-subrule-edit-modal .blai-subrule-gov-checks {
     display: flex !important;
     flex-wrap: wrap !important;
-    gap: 8px 16px !important;
+    gap: 8px 12px !important;
 }
 
 #blai-subrule-edit-modal .blai-subrule-gov-check {
     display: inline-flex !important;
     align-items: center !important;
     gap: 6px !important;
-    font-size: calc(13px * var(--blai-ui-font-scale, 1)) !important;
+    padding: 5px 10px !important;
+    border-radius: 8px !important;
+    border: 1px solid color-mix(in srgb, var(--text-main) 18%, var(--border-color)) !important;
+    background: color-mix(in srgb, var(--bg-base) 78%, var(--bg-surface)) !important;
+    font-size: calc(12.5px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 560 !important;
     color: var(--text-main) !important;
     cursor: pointer !important;
+    transition: border-color 0.14s ease, background-color 0.14s ease !important;
 }
 
-#blai-subrule-edit-modal .blai-subrule-gov-density {
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 8px !important;
+#blai-subrule-edit-modal .blai-subrule-gov-check:hover {
+    border-color: color-mix(in srgb, var(--accent-color) 48%, var(--border-color)) !important;
 }
 
-#blai-subrule-edit-modal .blai-subrule-gov-density-inputs {
-    display: flex !important;
-    align-items: center !important;
-    flex-wrap: wrap !important;
-    gap: 6px !important;
-    font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
-    color: var(--text-secondary) !important;
+#blai-subrule-edit-modal .blai-subrule-gov-check:has(input:checked) {
+    border-color: color-mix(in srgb, var(--accent-color) 55%, var(--border-color)) !important;
+    background: color-mix(in srgb, var(--accent-color) 11%, var(--bg-base)) !important;
 }
 
-#blai-subrule-edit-modal .blai-subrule-gov-num {
-    width: 64px !important;
-    min-width: 56px !important;
-    padding: 5px 8px !important;
-    text-align: center !important;
-}
-
-#blai-subrule-edit-modal [hidden] {
-    display: none !important;
+#blai-subrule-edit-modal .blai-subrule-gov-check input[type="checkbox"] {
+    accent-color: var(--accent-color) !important;
+    margin: 0 !important;
+    cursor: pointer !important;
 }
 
 #blai-subrule-edit-modal .blai-subrule-mode-row,
@@ -1215,6 +1263,7 @@
 #blai-subrule-edit-modal .blai-subrule-inline-opt {
     display: flex !important;
     align-items: center !important;
+    flex-wrap: wrap !important;
     gap: 6px !important;
     min-width: 0 !important;
 }
@@ -1244,7 +1293,7 @@
     justify-content: center !important;
     border-radius: 50% !important;
     border: 1px solid color-mix(in srgb, var(--text-secondary) 45%, var(--border-color)) !important;
-    background: transparent !important;
+    background: var(--bg-base) !important;
     color: var(--text-secondary) !important;
     font: inherit !important;
     font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
@@ -1264,21 +1313,22 @@
 
 #blai-subrule-edit-modal .blai-help-tip-box {
     margin: 4px 0 6px !important;
-    padding: 7px 10px !important;
+    padding: 8px 11px !important;
     border-radius: 8px !important;
-    border: 1px solid color-mix(in srgb, var(--accent-color) 30%, var(--border-color)) !important;
+    border: 1px solid color-mix(in srgb, var(--accent-color) 32%, var(--border-color)) !important;
     background: color-mix(in srgb, var(--accent-color) 7%, var(--bg-surface)) !important;
-    color: var(--text-secondary) !important;
+    color: var(--text-main) !important;
     font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
-    line-height: 1.45 !important;
+    line-height: 1.55 !important;
+    white-space: pre-line !important;
 }
 
 #blai-subrule-edit-modal .blai-subrule-live-preview {
     margin: 2px 0 6px !important;
     padding: 10px 12px !important;
-    border: 1px solid var(--border-color) !important;
+    border: 1px solid color-mix(in srgb, var(--text-main) 14%, var(--border-color)) !important;
     border-radius: 10px !important;
-    background: color-mix(in srgb, var(--bg-surface) 95%, var(--text-main) 3%) !important;
+    background: color-mix(in srgb, var(--bg-surface) 92%, var(--text-main) 4%) !important;
     display: flex !important;
     flex-direction: column !important;
     gap: 7px !important;
@@ -1323,6 +1373,16 @@
 
 #blai-subrule-edit-modal .blai-subrule-preview-note.is-warn {
     color: var(--status-danger, #d9534f) !important;
+}
+
+#blai-subrule-edit-modal [hidden],
+#blai-subrule-edit-modal .blai-subrule-inline-opt[hidden],
+#blai-subrule-edit-modal .blai-subrule-gov-field[hidden],
+#blai-subrule-edit-modal .blai-subrule-gov-grid[hidden],
+#blai-subrule-edit-modal .blai-subrule-field[hidden],
+#blai-subrule-edit-modal .blai-subrule-operator-panel[hidden],
+#blai-subrule-edit-modal .blai-subrule-inline-select[hidden] {
+    display: none !important;
 }
 
 #blai-subrule-edit-modal .blai-subrule-footer {
@@ -1566,6 +1626,36 @@
     color: var(--text-secondary);
     font-size: calc(11.5px * var(--blai-ui-font-scale, 1));
     line-height: 1.35;
+}
+
+#blai-purifier-popup .blai-gov-strip-head-right {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+
+#blai-purifier-popup .blai-gov-strip-settings-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--accent-color) 36%, var(--border-color));
+    background: color-mix(in srgb, var(--accent-color) 8%, var(--bg-surface));
+    color: var(--accent-color);
+    font: inherit;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1));
+    font-weight: 660;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+#blai-purifier-popup .blai-gov-strip-settings-btn:hover {
+    border-color: var(--accent-color);
+    background: color-mix(in srgb, var(--accent-color) 15%, var(--bg-surface));
 }
 
 #blai-purifier-popup .blai-gov-grid {
@@ -2169,9 +2259,18 @@
     color: color-mix(in srgb, var(--text-main) 25%, #5b70cc);
 }
 
-#blai-purifier-popup .blai-wb-channel-btn.is-monitor {
+#blai-purifier-popup .blai-wb-channel-btn.is-display {
+    border-color: color-mix(in srgb, #2e8b57 45%, var(--border-color));
+    color: color-mix(in srgb, var(--text-main) 25%, #2e8b57);
+}
+
+#blai-purifier-popup .blai-wb-channel-btn.is-monitor,
+#blai-purifier-popup .blai-wb-channel-btn.is-smart-ai {
+    display: inline-flex;
+    align-items: center;
     border-color: color-mix(in srgb, #b3741a 45%, var(--border-color));
     color: color-mix(in srgb, var(--text-main) 25%, #b3741a);
+    cursor: default;
 }
 
 #blai-purifier-popup .blai-wb-clause-bar {

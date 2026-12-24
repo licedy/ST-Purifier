@@ -89,7 +89,9 @@ export function scanGovernanceRadar(text, settings = {}, options = {}) {
             const sub = subRules[subRuleIndex];
             if (!sub || sub.enabled === false) continue;
             const gov = normalizeSubRuleGovernance(sub);
-            if (!allowedChannels.has(gov.channel)) continue;
+            const isSmartAi = gov.isSmartAi === true;
+            const effectiveRadarChannel = isSmartAi ? 'monitor' : gov.channel;
+            if (!allowedChannels.has(effectiveRadarChannel)) continue;
 
             const regexList = compileSubRuleRadarPatterns(sub, options);
             if (regexList.length === 0) continue;
@@ -119,8 +121,9 @@ export function scanGovernanceRadar(text, settings = {}, options = {}) {
                             subRuleIndex,
                             ruleName,
                             remark: String(sub.remark || '').trim(),
-                            channel: gov.channel,
-                            rewriteMode: sub.rewriteMode === 'ai' ? 'ai' : 'program',
+                            channel: effectiveRadarChannel,
+                            rewriteMode: isSmartAi ? 'ai' : 'program',
+                            aiScope: gov.aiScope,
                             matchedText,
                             start: absStart,
                             end: absEnd,

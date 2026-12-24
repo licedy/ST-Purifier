@@ -1,8 +1,9 @@
-import { defaultAiRewriteSettings } from '../settings/defaults.js';
+import { defaultAiRewriteSettings, defaultFullPassageAiPrompt } from '../settings/defaults.js';
 import {
     collectEnabledProtectedTagRanges,
     collectExcludePatternRanges,
     isLegacyUnmigratedCleanseInside,
+    resolveTwoLevelScopePlan,
 } from '../scope/slicer.js';
 import { collectXmlCommentRanges, maskXmlCommentRanges } from './commentProtection.js';
 import { recordAiRewriteDebug } from './debug.js';
@@ -221,3 +222,159 @@ export function renderPrompt(originalText, items, settings, aiSettings, promptTe
     });
     return result.prompt;
 }
+
+function collectFenceAndInlineCodeRanges(text) {
+    const ranges = [];
+    const fenceRegex = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/gu;
+    let m;
+    while ((m = fenceRegex.exec(text)) !== null) {
+        ranges.push({ start: m.index, end: m.index + m[0].length });
+        if (m[0].length === 0) fenceRegex.lastIndex += 1;
+    }
+    return ranges;
+}
+
+/**
+ * Builds a holistic full-passage polish prompt plan where all protected blocks
+ * (status blocks, image prompts, comments, variable updates, code fences) are frozen as
+ * immutable `[[BLAI_KEEP_k]]` placeholders and detected issues are highlighted inline with `<issue>`.
+ * @param {string} originalText
+ * @param {Array<object>} matches
+ * @param {object} settings
+ * @param {object} aiSettings
+ * @returns {{ prompt: string, plan: object }}
+ */
+export function buildFullPassagePromptPlan(originalText, matches = [], settings = {}, aiSettings = {}) {
+    const source = String(originalText || '');
+    const variableRanges = collectVariableUpdateRanges(source);
+    const commentRanges = aiSettings?.protectXmlComments === true ? collectXmlCommentRanges(source) : [];
+    const codeRanges = collectFenceAndInlineCodeRanges(source);
+    const scopePlan = resolveTwoLevelScopePlan(source, settings, {
+        fallbackXmlScopeTag: aiSettings?.xmlScopeTag ?? 'content',
+        extraExcludedRanges: [...variableRanges, ...commentRanges, ...codeRanges],
+    });
+    const editableRanges = Array.isArray(scopePlan.editableRanges) ? scopePlan.editableRanges : [];
+    if (editableRanges.length === 0) {
+        return { prompt: '', plan: null };
+    }
+
+    const targetStart = editableRanges[0].start;
+    const targetEnd = editableRanges[editableRanges.length - 1].end;
+    const prefix = source.slice(0, targetStart);
+    const suffix = source.slice(targetEnd);
+
+    // Deduplicate and sort non-overlapping matches that fall strictly inside editable ranges
+    const sortedMatches = [...(Array.isArray(matches) ? matches : [])]
+        .filter((m) => Number.isInteger(m?.start) && Number.isInteger(m?.end) && m.end > m.start)
+        .filter((m) => editableRanges.some((r) => m.start >= r.start && m.end <= r.end))
+        .sort((a, b) => a.start - b.start || b.end - a.end);
+
+    const nonOverlappingIssues = [];
+    for (const m of sortedMatches) {
+        const last = nonOverlappingIssues[nonOverlappingIssues.length - 1];
+        if (last && m.start < last.end) {
+            if (m.aiPromptTemplate && !last.instructions.includes(m.aiPromptTemplate)) {
+                last.instructions.push(String(m.aiPromptTemplate).trim());
+            }
+            continue;
+        }
+        const instr = String(m.aiPromptTemplate || '').trim();
+        nonOverlappingIssues.push({
+            start: m.start,
+            end: m.end,
+            instructions: instr ? [instr] : [],
+        });
+    }
+
+    const rewriteRules = {};
+    const ruleIdByInstruction = new Map();
+    const issueMeta = nonOverlappingIssues.map((issue, idx) => {
+        const ruleIds = issue.instructions.filter(Boolean).map((instr) => {
+            let id = ruleIdByInstruction.get(instr);
+            if (!id) {
+                id = `r${ruleIdByInstruction.size + 1}`;
+                ruleIdByInstruction.set(instr, id);
+                rewriteRules[id] = instr;
+            }
+            return id;
+        });
+        return {
+            id: `i${idx + 1}`,
+            start: issue.start,
+            end: issue.end,
+            ruleIds,
+        };
+    });
+
+    const placeholders = [];
+    let annotatedPassage = '';
+    let originalEditableLength = 0;
+    let cursor = targetStart;
+    let issueCursor = 0;
+
+    for (const range of editableRanges) {
+        if (range.start > cursor) {
+            const token = `[[BLAI_KEEP_${placeholders.length}]]`;
+            placeholders.push({ token, originalText: source.slice(cursor, range.start) });
+            annotatedPassage += token;
+        }
+        let segCursor = range.start;
+        originalEditableLength += (range.end - range.start);
+        while (issueCursor < issueMeta.length && issueMeta[issueCursor].start < range.end) {
+            const issue = issueMeta[issueCursor];
+            if (issue.end <= segCursor) {
+                issueCursor += 1;
+                continue;
+            }
+            if (issue.start > segCursor) {
+                annotatedPassage += source.slice(segCursor, issue.start);
+            }
+            const rulesAttr = issue.ruleIds.length > 0 ? ` rules="${issue.ruleIds.join(',')}"` : '';
+            annotatedPassage += `<issue id="${issue.id}"${rulesAttr}>${source.slice(issue.start, issue.end)}</issue>`;
+            segCursor = issue.end;
+            issueCursor += 1;
+        }
+        if (segCursor < range.end) {
+            annotatedPassage += source.slice(segCursor, range.end);
+        }
+        cursor = range.end;
+    }
+
+    const rulesJson = JSON.stringify(rewriteRules);
+    const template = String(aiSettings?.fullPassagePromptTemplate || defaultFullPassageAiPrompt);
+    let rendered = template
+        .replaceAll('{{rewriteRulesJson}}', rulesJson)
+        .replaceAll('{{annotatedPassage}}', annotatedPassage);
+    if (!template.includes('{{rewriteRulesJson}}')) {
+        rendered += `\n\n<rewrite_rules>${rulesJson}</rewrite_rules>`;
+    }
+    if (!template.includes('{{annotatedPassage}}')) {
+        rendered += `\n\n<passage>\n${annotatedPassage}\n</passage>`;
+    }
+    const placeholderGuard = placeholders.length > 0
+        ? `\n\n【保护占位符校验】以下占位符必须全部原样保留且不得重复或删改：${placeholders.map((p) => p.token).join('、')}。`
+        : '';
+
+    const prompt = `${rendered}${placeholderGuard}`;
+    const plan = {
+        prefix,
+        suffix,
+        targetStart,
+        targetEnd,
+        originalEditableLength,
+        placeholders,
+        issueCount: issueMeta.length,
+        ruleCount: ruleIdByInstruction.size,
+    };
+
+    recordAiRewriteDebug('full-passage-prompt-built', {
+        promptLength: prompt.length,
+        originalEditableLength,
+        placeholderCount: placeholders.length,
+        issueCount: issueMeta.length,
+        ruleCount: ruleIdByInstruction.size,
+    });
+
+    return { prompt, plan };
+}
+

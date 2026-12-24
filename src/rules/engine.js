@@ -7,7 +7,7 @@ import { collectMvuStatusPlaceholderRanges } from '../scope/model.js';
 import { resolveTwoLevelScopePlan } from '../scope/slicer.js';
 import { buildChineseVariantPattern, getChineseTextVariantLengths } from '../zh/conversion.js';
 import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
-import { hasAdvancedGovernance, normalizeSubRuleGovernance } from './model.js';
+import { expandWeightedReplacements, hasAdvancedGovernance, normalizeSubRuleGovernance } from './model.js';
 import { computeTextFingerprint, pickDeterministicFromPool } from '../governance/hash.js';
 import { collectDialogueRanges, isMatchProtectedByDialogue, isRangeOverlappingAny } from '../governance/dialogue.js';
 import { isMatchProtectedByWords, stitchDeletedBoundary } from '../governance/punctuation.js';
@@ -281,7 +281,8 @@ function compileReplacementProcessors(rules, options, includeAi) {
 
             const mode = sub.mode || 'text';
             const targets = Array.isArray(sub.targets) ? [...sub.targets] : [];
-            const replacements = Array.isArray(sub.replacements) ? [...sub.replacements] : [];
+            const rawReplacements = Array.isArray(sub.replacements) ? [...sub.replacements] : [];
+            const replacements = expandWeightedReplacements(rawReplacements, mode);
             const isObfuscate = governance.operator === 'obfuscate' && rewriteMode === 'program';
             const advanced = hasAdvancedGovernance(sub) || isObfuscate;
 
@@ -467,9 +468,15 @@ function pickProgramCandidate(replacements, processor, match, options = {}) {
         || options.channel === 'prompt'
         || swapOffset > 0;
     const pickValue = () => {
+        if (swapOffset > 0) {
+            const uniquePool = [...new Set(replacements)];
+            if (uniquePool.length <= 1) return uniquePool[0] ?? '';
+            const seed = `${options.hashSeed || ''}:${processor?.ruleKey || processor?.kind || ''}:${String(match)}`;
+            return pickDeterministicFromPool(uniquePool, seed, (options.occurrenceIndex || 0) + swapOffset);
+        }
         if (useDeterministicHash) {
             const seed = `${options.hashSeed || ''}:${processor?.ruleKey || processor?.kind || ''}:${String(match)}`;
-            return pickDeterministicFromPool(replacements, seed, (options.occurrenceIndex || 0) + swapOffset);
+            return pickDeterministicFromPool(replacements, seed, options.occurrenceIndex || 0);
         }
         return pickReplacement(replacements);
     };
@@ -898,7 +905,8 @@ export function applyCompiledReplacementsWithTrackedRanges(originalText, process
             const swapOffset = swapOffsets && Number.isInteger(swapOffsets[fingerprint]) ? swapOffsets[fingerprint] : 0;
             const hasManual = Boolean(manualEdits && Object.prototype.hasOwnProperty.call(manualEdits, fingerprint));
             const poolCandidates = getCandidatePoolForProcessor(proc, matchText);
-            const canSwap = proc.kind !== 'obfuscate' && poolCandidates.filter((item) => item !== undefined).length > 1;
+            const uniquePoolCandidates = [...new Set(poolCandidates.filter((item) => item !== undefined))];
+            const canSwap = proc.kind !== 'obfuscate' && uniquePoolCandidates.length > 1;
 
             if (isIgnored) {
                 if (collectHits) {
@@ -914,7 +922,7 @@ export function applyCompiledReplacementsWithTrackedRanges(originalText, process
                         isIgnored: true,
                         canSwap,
                         swapOffset,
-                        poolCandidates,
+                        poolCandidates: uniquePoolCandidates,
                     });
                 }
                 continue;
@@ -939,6 +947,12 @@ export function applyCompiledReplacementsWithTrackedRanges(originalText, process
                     swapOffset,
                 }) ?? '');
 
+            // Silent keep-original: when a weighted candidate pool draws the exact original word
+            // (and it was not manually edited), leave text untouched without recording a noisy A -> A hit.
+            if (!hasManual && replacement === matchText) {
+                continue;
+            }
+
             if (collectHits) {
                 collectedHits.push({
                     fingerprint,
@@ -953,7 +967,7 @@ export function applyCompiledReplacementsWithTrackedRanges(originalText, process
                     isIgnored: false,
                     canSwap,
                     swapOffset,
-                    poolCandidates,
+                    poolCandidates: uniquePoolCandidates,
                 });
             }
 
@@ -1509,9 +1523,10 @@ export function previewSingleSubRuleOnSample(sampleText, draftSubRule, baseSetti
             return { outputText: input, changed: false, hitCount: 0, statusNote: '未命中当前句子（或被引号对白 / 保护词 / 频次门槛跳过）。' };
         }
         const matchedList = [...new Set(hits.map((h) => `「${h.matchedText}」`))].join('、');
-        const note = gov.operator === 'ai_rewrite'
-            ? `已命中 ${matchedList}；本地不直接删改，触发副 API 时整句交给模型重写。`
-            : `已命中 ${matchedList}；正文保持原样，仅在楼层卡片中标出提醒（点 AI 润色时一并改写）。`;
+        const scopeNote = gov.aiScope === 'full_passage'
+            ? '仅在副 API「全篇润色」模式下高亮交给模型结合全文判断改写；精准局部模式不触发。'
+            : '开启自动 AI 改写时直接一并改写；关闭自动时先记入楼层「智能监控」，点 AI 润色时一并改写。';
+        const note = `已命中 ${matchedList}；${scopeNote}`;
         return { outputText: input, changed: false, hitCount: hits.length, statusNote: note };
     }
 
@@ -1535,22 +1550,58 @@ export function previewSingleSubRuleOnSample(sampleText, draftSubRule, baseSetti
         },
     );
     const hits = Array.isArray(res.hits) ? res.hits : [];
+    const expandedPool = gov.operator === 'hash_pool'
+        ? expandWeightedReplacements(sub.replacements || [], sub.mode || 'text')
+        : [];
+    const probeKeepOriginal = () => {
+        if (gov.operator !== 'hash_pool' || expandedPool.length === 0) return null;
+        const probeCompiled = compileProcessors([{
+            name: '预览',
+            enabled: true,
+            subRules: [{ ...sub, operator: 'word_delete', replacements: [''], clauseSurgery: false }],
+        }], { channel: targetChannel, useZhVariantCompat, zhVariantOptions });
+        const probeRes = applyScopedCompiledReplacementsWithTrackedRanges(
+            input,
+            probeCompiled.dataProcessors,
+            singleSentenceScopeSettings,
+            [],
+            { channel: targetChannel, collectHits: true, wholeText: true, skipPunctuationGovernance: true },
+        );
+        const probeHits = Array.isArray(probeRes.hits) ? probeRes.hits : [];
+        if (probeHits.length === 0) return null;
+        const sampleWord = probeHits[0].matchedText;
+        const keepCount = expandedPool.filter((w) => w === sampleWord).length;
+        const totalCount = expandedPool.length;
+        const changePct = Math.round(((totalCount - keepCount) / totalCount) * 100);
+        return { sampleWord, keepCount, totalCount, changePct, probeCount: probeHits.length };
+    };
+
+    const poolStats = probeKeepOriginal();
     let statusNote = '';
     if (hits.length === 0) {
-        if (gov.densityGate?.enabled && gov.densityGate.minFloorHits > 1) {
+        if (poolStats && poolStats.keepCount > 0) {
+            statusNote = `命中「${poolStats.sampleWord}」，本次抽中保留原词不改（词池共 ${poolStats.totalCount} 份，保留原词 ${poolStats.keepCount} 份，改写概率 ${poolStats.changePct}%）。`;
+        } else if (gov.densityGate?.enabled && gov.densityGate.minFloorHits > 1) {
             statusNote = `未触发（当前开启了同楼至少 ${gov.densityGate.minFloorHits} 次门槛，单句出现次数不足或未命中）。`;
         } else {
             statusNote = '未命中当前句子（或被引号对白 / 保护词跳过）。';
         }
     } else {
-        const channelPrefix = gov.channel === 'prompt' ? '【仅上下文生效，正文显示不变】' : '';
-        const aiSuffix = gov.aiUpgrade ? '（开启副 API 改写时将优先整句自然重写，未开时按上方结果兜底）' : '';
-        statusNote = `${channelPrefix}命中 ${hits.length} 处${aiSuffix}`;
+        const channelPrefix = gov.channel === 'prompt' ? '【仅提示词生效，屏幕显示不变】' : '';
+        const poolNote = poolStats && poolStats.keepCount > 0
+            ? `（词池共 ${poolStats.totalCount} 份，保留原词 ${poolStats.keepCount} 份，改写概率 ${poolStats.changePct}%）`
+            : '';
+        const aiSuffix = gov.aiUpgrade
+            ? (gov.aiScope === 'full_passage'
+                ? '（开启副 API「全篇润色」时由模型结合全文重改，平时按上方本地结果执行）'
+                : '（开启副 API 改写时优先交模型自然重写，未开时按上方结果兜底）')
+            : '';
+        statusNote = `${channelPrefix}命中 ${hits.length} 处${poolNote}${aiSuffix}`;
     }
     return {
         outputText: res.text,
         changed: res.text !== input,
-        hitCount: hits.length,
+        hitCount: hits.length > 0 ? hits.length : (poolStats?.probeCount || 0),
         statusNote,
     };
 }

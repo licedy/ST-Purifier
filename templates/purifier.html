@@ -22,7 +22,7 @@
                 <p
                     id="blai-responsive-description"
                     class="blai-global-description"
-                >管理七大句法与词汇净化算子、预设方案与实时历史楼层治理。</p>
+                >管理六大句法与词汇净化算子、预设方案与实时历史楼层治理。</p>
             </header>
             <div class="app-main">
                 <nav class="rail">
@@ -71,19 +71,20 @@
                             <div class="blai-gov-strip-head">
                                 <h2>全局治理闸门</h2>
                                 <span class="blai-gov-strip-note">跟随两级正文范围生效 · 自动保护对白与特殊块 · 历史楼层实时同步</span>
+                                <button id="blai-open-gov-settings-btn" type="button" class="blai-gov-strip-settings-btn" title="前往范围页查看并调整各项治理参数"><i class="fas fa-sliders" aria-hidden="true"></i><span>详细参数</span></button>
                             </div>
                             <div class="blai-gov-grid">
                                 <button type="button" class="blai-gov-tile" data-gov-key="promptChannelEnabled" aria-pressed="true">
                                     <span class="blai-gov-tile-copy">
-                                        <strong>Prompt 防传染</strong>
-                                        <small>发给模型前静默洗净旧楼层，不破前缀缓存</small>
+                                        <strong>提示词防传染</strong>
+                                        <small>发给主模型前静默洗净旧楼，不改本地存档</small>
                                     </span>
                                     <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
                                 </button>
                                 <button type="button" class="blai-gov-tile" data-gov-key="punctuationGovernanceEnabled" aria-pressed="true">
                                     <span class="blai-gov-tile-copy">
                                         <strong>标点防泛滥</strong>
-                                        <small>限制旁白连续标点、破折号与省略号密度</small>
+                                        <small>收束旁白连续标点，限制破折号与省略号上限</small>
                                     </span>
                                     <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
                                 </button>
@@ -97,21 +98,21 @@
                                 <button type="button" class="blai-gov-tile" data-gov-key="crossFloorRadarEnabled" aria-pressed="true">
                                     <span class="blai-gov-tile-copy">
                                         <strong>跨楼层防复读</strong>
-                                        <small>追踪近 4 层重复起手收尾并静默裁减传染</small>
+                                        <small>追踪近 N 层重复起手/收尾与高频套路，支持调参</small>
                                     </span>
                                     <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
                                 </button>
                                 <button type="button" class="blai-gov-tile" data-gov-key="aiRewriteGuardEnabled" aria-pressed="true">
                                     <span class="blai-gov-tile-copy">
                                         <strong>副 API 防复油</strong>
-                                        <small>写回前拦截副模型过度扩写或新添油腻套词</small>
+                                        <small>写回前拦截副模型扩写删空或新增油腻禁词</small>
                                     </span>
                                     <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
                                 </button>
                                 <button type="button" class="blai-gov-tile" data-gov-key="showFloorBadge" aria-pressed="true">
                                     <span class="blai-gov-tile-copy">
                                         <strong>楼层尾诊断角标</strong>
-                                        <small>在命中净化或雷达的楼层尾显示轻量折叠角标</small>
+                                        <small>在楼层尾部显示轻量折叠明细，支持单处微调</small>
                                     </span>
                                     <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
                                 </button>
@@ -147,9 +148,8 @@
                                     <button type="button" class="blai-wb-filter-tab" data-rule-filter="pattern_unwrap">句壳拆解</button>
                                     <button type="button" class="blai-wb-filter-tab" data-rule-filter="hash_pool">词池平替</button>
                                     <button type="button" class="blai-wb-filter-tab" data-rule-filter="obfuscate">避敏混淆</button>
-                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="prompt">仅不喂AI</button>
-                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="monitor">软八股监测</button>
-                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="ai">副API润色</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="prompt">仅提示词</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="ai">智能改写</button>
                                 </div>
                             </div>
 
@@ -244,6 +244,16 @@
                                                 <small>指定标签闭合后即刻触发改写，无需等待整段回复完成；留空则在消息结束后净化全文。</small>
                                                 </span>
                                             </label>
+                                            <label class="blai-ai-control blai-ai-xml-control">
+                                                <span class="blai-ai-control-label">润色模式</span>
+                                                <select id="blai-ai-rewrite-style-mode" class="blai-select-box" aria-label="润色模式">
+                                                    <option value="targeted">精准局部改写（默认）</option>
+                                                    <option value="full_passage">全篇润色（结合全文判断重写）</option>
+                                                </select>
+                                                <span class="blai-ai-helper-row">
+                                                <small id="blai-ai-rewrite-style-note">精准局部模式只发送命中的句子及前后少量上下文，速度快、不改动未命中段落。</small>
+                                                </span>
+                                            </label>
                                             <button id="blai-ai-generation-open" type="button" class="blai-ai-generation-open" aria-haspopup="dialog" aria-controls="blai-ai-generation-modal" aria-expanded="false">
                                                 <span><i class="fas fa-sliders" aria-hidden="true"></i>高级生成参数</span>
                                                 <small>默认参数可直接使用，熟悉采样设置后再调整。</small>
@@ -268,12 +278,23 @@
                                     <section class="blai-ai-section" aria-labelledby="blai-ai-prompt-title">
                                         <header class="blai-ai-section-header">
                                             <div>
-                                                <h2 id="blai-ai-prompt-title">全局提示词</h2>
-                                    <p>应用于所有 AI 改写规则的全局提示，将与特定规则的提示词合并。全局提示词和参数独立保存，导入或切换规则集时保持不变。</p>
+                                                <h2 id="blai-ai-prompt-title">全局提示词（精准局部模式）</h2>
+                                                <p>应用于精准局部改写的全局提示，将与单条规则的改写要求合并。全局提示词和参数独立保存，切换规则集时保持不变。</p>
                                             </div>
                                             <button id="blai-ai-prompt-expand" type="button" class="blai-ai-icon-button" title="展开编辑全局提示词" aria-label="展开编辑全局提示词"><i class="fas fa-expand" aria-hidden="true"></i></button>
                                         </header>
                                         <textarea id="blai-ai-prompt" class="blai-textarea blai-ai-prompt-input" rows="8" aria-label="全局提示词"></textarea>
+                                    </section>
+
+                                    <section id="blai-ai-full-passage-prompt-section" class="blai-ai-section" aria-labelledby="blai-ai-full-passage-prompt-title" hidden>
+                                        <header class="blai-ai-section-header">
+                                            <div>
+                                                <h2 id="blai-ai-full-passage-prompt-title">全篇润色提示词</h2>
+                                                <p>切换为「全篇润色」时生效。系统会自动冻结受保护标签与代码块，并用 &lt;issue&gt; 标记出问题句，交由副模型结合全文做判断性润色。</p>
+                                            </div>
+                                            <button id="blai-ai-full-passage-prompt-reset" type="button" class="blai-ai-icon-button" title="恢复默认全篇润色提示词" aria-label="恢复默认全篇润色提示词"><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
+                                        </header>
+                                        <textarea id="blai-ai-full-passage-prompt" class="blai-textarea blai-ai-prompt-input" rows="8" aria-label="全篇润色提示词"></textarea>
                                     </section>
 
                                 </main>
@@ -426,10 +447,10 @@
                                             </div>
                                             <div class="blai-clean-setting-row">
                                                 <div>
-                                                    <strong>Prompt 上下文防传染通道</strong>
-                                                    <p>发送给 AI 前仅在内存中静默净化历史回复（哈希稳定不破坏前缀缓存），不改写本地聊天记录。</p>
+                                                    <strong>提示词防传染通道</strong>
+                                                    <p>发送给主模型前仅在内存中洗净旧楼层（不改写本地聊天记录，哈希稳定不破坏前缀缓存），防止模型在下一轮模仿旧楼套话。</p>
                                                 </div>
-                                                <button id="blai-prompt-channel-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="Prompt 上下文防传染通道">
+                                                <button id="blai-prompt-channel-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="提示词防传染通道">
                                                     <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
                                                     <span class="blai-switch-state">开启</span>
                                                 </button>
@@ -460,58 +481,145 @@
                                     <section class="blai-clean-section" aria-labelledby="blai-clean-governance-title">
                                         <header class="blai-clean-section-header">
                                             <h2 id="blai-clean-governance-title">高阶治理与诊断</h2>
-                                            <p>基于两级作用域生效，自动跳过引号对话与受保护标签。</p>
+                                            <p>全部基于左侧两级正文范围生效，可展开每项下方抽屉调节具体阈值与处理方式。</p>
                                         </header>
                                         <div class="blai-clean-settings-list">
-                                            <div class="blai-clean-setting-row">
-                                                <div>
-                                                    <strong>标点防泛滥治理</strong>
-                                                    <p>自动规整连续标点，并限制单楼层旁白内过量破折号（——）、省略号与感叹号密度。</p>
+                                            <div class="blai-clean-setting-block">
+                                                <div class="blai-clean-setting-row">
+                                                    <div>
+                                                        <strong>标点防泛滥治理</strong>
+                                                        <p>自动规整连续标点，并限制单楼层旁白内过量破折号（——）、省略号与感叹号数量。</p>
+                                                    </div>
+                                                    <button id="blai-punctuation-gov-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="标点防泛滥治理">
+                                                        <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                        <span class="blai-switch-state">开启</span>
+                                                    </button>
                                                 </div>
-                                                <button id="blai-punctuation-gov-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="标点防泛滥治理">
-                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
-                                                    <span class="blai-switch-state">开启</span>
-                                                </button>
+                                                <details class="blai-gov-config-drawer">
+                                                    <summary>参数设置与工作原理</summary>
+                                                    <div class="blai-gov-config-body">
+                                                        <p class="blai-gov-config-explain">在正文显示净化时自动运行：先合并连续重复标点，再把超出上限的破折号转为逗号/句号、收束多余省略号与感叹号，不影响受保护标签和代码块。</p>
+                                                        <div class="blai-gov-num-grid">
+                                                            <label class="blai-gov-num-field">
+                                                                <span>破折号上限</span>
+                                                                <input type="number" id="blai-punct-max-dashes" min="0" max="20" step="1" value="2">
+                                                            </label>
+                                                            <label class="blai-gov-num-field">
+                                                                <span>省略号上限</span>
+                                                                <input type="number" id="blai-punct-max-ellipses" min="0" max="20" step="1" value="3">
+                                                            </label>
+                                                            <label class="blai-gov-num-field">
+                                                                <span>感叹号上限</span>
+                                                                <input type="number" id="blai-punct-max-exclamations" min="0" max="20" step="1" value="3">
+                                                            </label>
+                                                        </div>
+                                                        <label class="blai-gov-check-row">
+                                                            <input type="checkbox" id="blai-punct-skip-dialogue" checked>
+                                                            <span>跳过引号内对白（仅修剪旁白标点）</span>
+                                                        </label>
+                                                    </div>
+                                                </details>
                                             </div>
-                                            <div class="blai-clean-setting-row">
-                                                <div>
-                                                    <strong>Claude 正文英文标点转中文（无感）</strong>
-                                                    <p>自动将中文写作段落内的英文逗号、双引号、感叹号、问号等转为中文全角标点，跳过标签/代码/生图块，且不在透视窗产生差异污染。</p>
+
+                                            <div class="blai-clean-setting-block">
+                                                <div class="blai-clean-setting-row">
+                                                    <div>
+                                                        <strong>Claude 正文英文标点转中文（无感）</strong>
+                                                        <p>自动将中文写作段落内的英文逗号、双引号、感叹号、问号等转为中文全角标点，跳过标签/代码/生图块，不在透视窗产生差异污染。</p>
+                                                    </div>
+                                                    <button id="blai-cjk-punct-norm-toggle" type="button" class="blai-clean-switch" aria-pressed="false" aria-label="Claude 正文英文标点转中文">
+                                                        <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                        <span class="blai-switch-state">关闭</span>
+                                                    </button>
                                                 </div>
-                                                <button id="blai-cjk-punct-norm-toggle" type="button" class="blai-clean-switch" aria-pressed="false" aria-label="Claude 正文英文标点转中文">
-                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
-                                                    <span class="blai-switch-state">关闭</span>
-                                                </button>
                                             </div>
-                                            <div class="blai-clean-setting-row">
-                                                <div>
-                                                    <strong>跨楼层复读雷达与防传染</strong>
-                                                    <p>检测近 4 层重复起手、收尾与套路词，并在 Prompt 通道静默裁减旧层重复模板。</p>
+
+                                            <div class="blai-clean-setting-block">
+                                                <div class="blai-clean-setting-row">
+                                                    <div>
+                                                        <strong>跨楼层防复读与高频套路</strong>
+                                                        <p>对比前 N 层助手回复，识别重复起手、重复收尾及跨层高频套路短语，可独立控制提醒、提示词静默裁减与副 API 改写。</p>
+                                                    </div>
+                                                    <button id="blai-cross-floor-radar-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="跨楼层防复读与高频套路">
+                                                        <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                        <span class="blai-switch-state">开启</span>
+                                                    </button>
                                                 </div>
-                                                <button id="blai-cross-floor-radar-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="跨楼层复读雷达与防传染">
-                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
-                                                    <span class="blai-switch-state">开启</span>
-                                                </button>
+                                                <details class="blai-gov-config-drawer">
+                                                    <summary>检测维度、阈值与处理方式</summary>
+                                                    <div class="blai-gov-config-body">
+                                                        <p class="blai-gov-config-explain">自动与前面若干层助手回复比对：1) 段落起手/收尾重复；2) 在前楼反复出现的高频短语。提高「最短字数」可减少短词误报。</p>
+                                                        <div class="blai-gov-num-grid">
+                                                            <label class="blai-gov-num-field">
+                                                                <span>回看楼层数</span>
+                                                                <input type="number" id="blai-cross-window-size" min="2" max="10" step="1" value="4">
+                                                            </label>
+                                                            <label class="blai-gov-num-field">
+                                                                <span>套路最短字数</span>
+                                                                <input type="number" id="blai-cross-min-motif-len" min="4" max="10" step="1" value="4">
+                                                            </label>
+                                                            <label class="blai-gov-num-field">
+                                                                <span>每楼最多提取</span>
+                                                                <input type="number" id="blai-cross-max-motifs" min="1" max="12" step="1" value="6">
+                                                            </label>
+                                                        </div>
+                                                        <div class="blai-gov-subhead">检测维度</div>
+                                                        <div class="blai-gov-check-grid">
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-cross-detect-opening" checked><span>重复起手</span></label>
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-cross-detect-closing" checked><span>重复收尾</span></label>
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-cross-detect-motifs" checked><span>高频套路短语</span></label>
+                                                        </div>
+                                                        <div class="blai-gov-subhead">命中后的处理方式</div>
+                                                        <div class="blai-gov-check-col">
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-cross-show-badge" checked><span>在楼层角标与透视窗「智能监控」中列出</span></label>
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-cross-prompt-mask" checked><span>提示词通道静默裁减旧楼重复起手/收尾（不改本地聊天记录）</span></label>
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-cross-include-ai" checked><span>触发副 API 润色时一并送入改写</span></label>
+                                                        </div>
+                                                    </div>
+                                                </details>
                                             </div>
-                                            <div class="blai-clean-setting-row">
-                                                <div>
-                                                    <strong>AI 改写防复油二次校验</strong>
-                                                    <p>写回前自动拦截副模型过度扩写、意外删句或新引入的油腻套词与破折号。</p>
+
+                                            <div class="blai-clean-setting-block">
+                                                <div class="blai-clean-setting-row">
+                                                    <div>
+                                                        <strong>副 API 防复油二次校验</strong>
+                                                        <p>写回前把关副模型输出，拦截过度扩写、空白删句或新引入的油腻套词与破折号。</p>
+                                                    </div>
+                                                    <button id="blai-ai-guard-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="副 API 防复油二次校验">
+                                                        <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                        <span class="blai-switch-state">开启</span>
+                                                    </button>
                                                 </div>
-                                                <button id="blai-ai-guard-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="AI 改写防复油二次校验">
-                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
-                                                    <span class="blai-switch-state">开启</span>
-                                                </button>
+                                                <details class="blai-gov-config-drawer">
+                                                    <summary>校验开关与油腻禁词表</summary>
+                                                    <div class="blai-gov-config-body">
+                                                        <p class="blai-gov-config-explain">仅在副 API 改写写回前生效：若改写句新添了下方禁词表中的词（原句本没有），或长度大幅膨胀/被清空，将自动驳回该句并保留原文。</p>
+                                                        <div class="blai-gov-check-grid">
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-guard-check-length" checked><span>防扩写/截断</span></label>
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-guard-check-empty" checked><span>防空白删句</span></label>
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-guard-check-oil" checked><span>防新增油腻禁词</span></label>
+                                                            <label class="blai-gov-check-row"><input type="checkbox" id="blai-guard-sanitize-dash" checked><span>清理新增破折号</span></label>
+                                                        </div>
+                                                        <div class="blai-gov-textarea-head">
+                                                            <span>油腻禁词表（逗号或换行分隔）</span>
+                                                            <button type="button" id="blai-ai-guard-oil-reset" class="blai-gov-mini-btn">恢复默认</button>
+                                                        </div>
+                                                        <textarea id="blai-ai-guard-oil-words" class="blai-gov-textarea" rows="3" placeholder="每行或逗号分隔禁词"></textarea>
+                                                    </div>
+                                                </details>
                                             </div>
-                                            <div class="blai-clean-setting-row">
-                                                <div>
-                                                    <strong>楼层尾轻量诊断角标</strong>
-                                                    <p>在已净化或命中雷达/复读的楼层尾部显示可折叠角标，支持单处忽略与快捷透视。</p>
+
+                                            <div class="blai-clean-setting-block">
+                                                <div class="blai-clean-setting-row">
+                                                    <div>
+                                                        <strong>楼层尾轻量诊断角标</strong>
+                                                        <p>在已净化或命中智能监控的楼层尾部显示可折叠角标，支持单处换词、手改、放行与一键 AI 润色。</p>
+                                                    </div>
+                                                    <button id="blai-floor-badge-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="楼层尾轻量诊断角标">
+                                                        <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                        <span class="blai-switch-state">开启</span>
+                                                    </button>
                                                 </div>
-                                                <button id="blai-floor-badge-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="楼层尾轻量诊断角标">
-                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
-                                                    <span class="blai-switch-state">开启</span>
-                                                </button>
                                             </div>
                                         </div>
                                     </section>
@@ -732,7 +840,7 @@
                                 <header class="blai-clinic-header">
                                     <div>
                                         <h2 id="blai-clinic-input-title">随手丢入病句 · 智能规则拆解</h2>
-                                        <p>遇到读着别扭但说不上问题在哪、也不会写格式/正则的句子，先丢进病句框（<strong>不会立刻修改正文</strong>）。支持单句即刻拆解，也可攒够多句后让内置 AI 助手自动找出雷同高频套路并匹配七大算子。</p>
+                                        <p>遇到读着别扭但说不上问题在哪、也不会写格式/正则的句子，先丢进病句框（<strong>不会立刻修改正文</strong>）。支持单句即刻拆解，也可攒够多句后让内置 AI 助手自动找出雷同高频套路并匹配六大算子。</p>
                                     </div>
                                 </header>
                                 <textarea id="blai-clinic-input" class="blai-clinic-textarea" rows="3" placeholder="粘贴或输入让你觉得别扭的句子（支持多行批量粘贴，每行一句；也可在正文选中句子后双击加入）…"></textarea>
@@ -746,7 +854,7 @@
                                         <i class="fas fa-bolt" aria-hidden="true"></i>
                                         <span>⚡ 本地快速识别</span>
                                     </button>
-                                    <button id="blai-clinic-ai-single-btn" type="button" class="blai-clinic-btn" title="调用你配置的副 API（内置净化工坊七大算子与现有规则组说明书）深度拆解这句话">
+                                    <button id="blai-clinic-ai-single-btn" type="button" class="blai-clinic-btn" title="调用你配置的副 API（内置净化工坊六大算子与现有规则组说明书）深度拆解这句话">
                                         <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
                                         <span>✨ AI 拆解此句</span>
                                     </button>
@@ -1164,8 +1272,7 @@
                             <option value="pattern_unwrap">句壳拆解</option>
                             <option value="hash_pool">词池平替</option>
                             <option value="obfuscate">避敏混淆</option>
-                            <option value="monitor_only">软八股监测</option>
-                            <option value="ai_rewrite">副 API 局部润色</option>
+                            <option value="ai_rewrite">智能改写</option>
                         </select>
                         <select id="blai-modal-sub-rewrite-mode" class="blai-input" hidden aria-hidden="true" tabindex="-1">
                             <option value="program">程序替换</option>
@@ -1176,6 +1283,10 @@
                                 <input type="checkbox" id="blai-modal-sub-ai-upgrade">
                                 <span>兼容 AI 改写</span>
                             </label>
+                            <select id="blai-modal-sub-ai-upgrade-scope" class="blai-input blai-subrule-inline-select" aria-label="AI 改写生效范围" hidden>
+                                <option value="all">全部 AI 模式</option>
+                                <option value="full_passage">仅全篇润色</option>
+                            </select>
                             <button type="button" class="blai-help-tip-btn" data-tip-key="ai_upgrade" aria-label="查看兼容 AI 改写说明">?</button>
                         </div>
                     </div>
@@ -1202,7 +1313,7 @@
                                 <label class="blai-field-label" for="blai-modal-sub-skeletons">槽位骨架</label>
                                 <button type="button" class="blai-help-tip-btn" data-tip-key="skeletons" aria-label="查看槽位骨架说明">?</button>
                             </div>
-                            <textarea id="blai-modal-sub-skeletons" class="blai-textarea" rows="3" placeholder="每行一条，用 + 连接各槽位词组，可选槽位末尾加 ?"></textarea>
+                            <textarea id="blai-modal-sub-skeletons" class="blai-textarea" rows="2" placeholder="每行一条，用 + 连接各槽位词组，可选槽位末尾加 ?"></textarea>
                         </div>
                     </div>
 
@@ -1231,17 +1342,20 @@
                     <div class="blai-subrule-field">
                         <label id="blai-modal-sub-target-label" class="blai-field-label" for="blai-modal-sub-target">查找内容</label>
                         <div id="blai-modal-sub-target-error" class="blai-field-error" aria-live="polite"></div>
-                        <textarea id="blai-modal-sub-target" class="blai-textarea" rows="3"></textarea>
+                        <textarea id="blai-modal-sub-target" class="blai-textarea" rows="2"></textarea>
                     </div>
 
                     <div id="blai-modal-sub-rep-field" class="blai-subrule-field">
                         <div class="blai-subrule-replacement-head">
-                            <label id="blai-modal-sub-rep-label" class="blai-field-label" for="blai-modal-sub-rep">候选词池</label>
+                            <div class="blai-field-label-row">
+                                <label id="blai-modal-sub-rep-label" class="blai-field-label" for="blai-modal-sub-rep">候选词池</label>
+                                <button type="button" class="blai-help-tip-btn" data-tip-key="replacements" aria-label="查看候选词池权重说明">?</button>
+                            </div>
                             <div id="blai-modal-sub-regex-actions" class="blai-regex-replacement-actions" hidden>
                                 <button id="blai-modal-sub-regex-recognize" type="button" class="blai-subrule-mini-btn">按行识别</button>
                             </div>
                         </div>
-                        <textarea id="blai-modal-sub-rep" class="blai-textarea" rows="3"></textarea>
+                        <textarea id="blai-modal-sub-rep" class="blai-textarea" rows="2"></textarea>
                         <div id="blai-modal-sub-regex-list" class="blai-regex-replacement-list" hidden></div>
                     </div>
 
@@ -1262,14 +1376,13 @@
                             <div id="blai-modal-sub-gov-select-grid" class="blai-subrule-gov-grid">
                                 <div id="blai-modal-sub-channel-field" class="blai-subrule-gov-field">
                                     <div class="blai-field-label-row">
-                                        <label class="blai-field-label" for="blai-modal-sub-channel">生效通道</label>
-                                        <button type="button" class="blai-help-tip-btn" data-tip-key="channel" aria-label="查看生效通道说明">?</button>
+                                        <label class="blai-field-label" for="blai-modal-sub-channel">生效位置</label>
+                                        <button type="button" class="blai-help-tip-btn" data-tip-key="channel" aria-label="查看生效位置说明">?</button>
                                     </div>
                                     <select id="blai-modal-sub-channel" class="blai-input">
-                                        <option value="both">正文与上下文</option>
-                                        <option value="prompt">仅上下文剥离</option>
-                                        <option value="display">仅正文显示</option>
-                                        <option value="monitor" hidden>仅监测</option>
+                                        <option value="both">显示与提示词</option>
+                                        <option value="prompt">仅提示词</option>
+                                        <option value="display">仅显示</option>
                                     </select>
                                 </div>
                                 <div id="blai-modal-sub-pick-strategy-field" class="blai-subrule-gov-field">
@@ -1284,6 +1397,13 @@
                                 </div>
                             </div>
                             <div class="blai-subrule-gov-checks">
+                                <div id="blai-modal-sub-full-passage-only-wrap" class="blai-subrule-inline-opt" hidden>
+                                    <label class="blai-subrule-gov-check">
+                                        <input type="checkbox" id="blai-modal-sub-full-passage-only">
+                                        <span>仅全篇润色生效</span>
+                                    </label>
+                                    <button type="button" class="blai-help-tip-btn" data-tip-key="full_passage_only" aria-label="查看仅全篇润色生效说明">?</button>
+                                </div>
                                 <div class="blai-subrule-inline-opt">
                                     <label class="blai-subrule-gov-check">
                                         <input type="checkbox" id="blai-modal-sub-skip-dialogue">
@@ -1297,22 +1417,6 @@
                                         <span>清理残余标点</span>
                                     </label>
                                     <button type="button" class="blai-help-tip-btn" data-tip-key="stitch_punct" aria-label="查看清理残余标点说明">?</button>
-                                </div>
-                            </div>
-                            <div class="blai-subrule-gov-density">
-                                <div class="blai-subrule-inline-opt">
-                                    <label class="blai-subrule-gov-check">
-                                        <input type="checkbox" id="blai-modal-sub-density-enabled">
-                                        <span>同楼频次门槛</span>
-                                    </label>
-                                    <button type="button" class="blai-help-tip-btn" data-tip-key="density_gate" aria-label="查看同楼频次门槛说明">?</button>
-                                </div>
-                                <div id="blai-modal-sub-density-inputs" class="blai-subrule-gov-density-inputs" hidden>
-                                    <span>满</span>
-                                    <input type="number" id="blai-modal-sub-density-min" class="blai-input blai-subrule-gov-num" min="2" max="50" step="1" value="3" aria-label="同楼触发阈值">
-                                    <span>次触发，保留前</span>
-                                    <input type="number" id="blai-modal-sub-density-keep" class="blai-input blai-subrule-gov-num" min="0" max="20" step="1" value="1" aria-label="保留前几次原文">
-                                    <span>次</span>
                                 </div>
                             </div>
                             <div class="blai-subrule-gov-field">

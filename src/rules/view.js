@@ -43,12 +43,14 @@ function getRulePreviewTagText(mode = 'text') {
 function buildGovernanceBadgesHtml(sub = {}, badgeClass = 'blai-mapping-badge', maxCount = 6) {
     const gov = normalizeSubRuleGovernance(sub);
     const items = [{ text: getOperatorDisplayLabel(gov.operator), extra: '' }];
-    if (gov.channel === 'prompt') items.push({ text: '仅不喂AI', extra: 'blai-gov-badge-prompt' });
-    else if (gov.channel === 'display') items.push({ text: '仅正文', extra: '' });
-    else if (gov.channel === 'monitor') items.push({ text: '软八股监测', extra: 'blai-gov-badge-monitor' });
+    if (!gov.isSmartAi) {
+        if (gov.channel === 'prompt') items.push({ text: '仅提示词', extra: 'blai-gov-badge-prompt' });
+        else if (gov.channel === 'display') items.push({ text: '仅显示', extra: '' });
+    } else if (gov.aiScope === 'full_passage') {
+        items.push({ text: '仅全篇', extra: 'blai-gov-badge-monitor' });
+    }
     if (gov.operator === 'clause_surgery') items.push({ text: `≤${gov.maxClauseLen}字`, extra: '' });
-    if (gov.aiUpgrade) items.push({ text: '兼容AI', extra: '' });
-    if (gov.densityGate.enabled) items.push({ text: `满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst}`, extra: '' });
+    if (gov.aiUpgrade) items.push({ text: gov.aiScope === 'full_passage' ? '兼容AI(全篇)' : '兼容AI', extra: '' });
     if (gov.skipDialogue) items.push({ text: '跳对白', extra: '' });
     if (gov.protectWords.length > 0) items.push({ text: `保护词×${gov.protectWords.length}`, extra: '' });
 
@@ -446,9 +448,11 @@ function getWorkbenchSubruleMetaParts(sub = {}) {
     if (gov.operator === 'clause_surgery') {
         parts.push(`≤${gov.maxClauseLen}字`);
     }
-    if (gov.aiUpgrade) parts.push('兼容AI');
-    if (gov.densityGate.enabled) {
-        parts.push(`满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst}`);
+    if (gov.isSmartAi && gov.aiScope === 'full_passage') {
+        parts.push('仅全篇');
+    }
+    if (gov.aiUpgrade) {
+        parts.push(gov.aiScope === 'full_passage' ? '兼容AI(全篇)' : '兼容AI');
     }
     if (gov.skipDialogue) parts.push('跳对白');
     if (gov.protectWords.length > 0) parts.push(`保护×${gov.protectWords.length}`);
@@ -474,15 +478,14 @@ function formatObfuscateOutcomeLabel(gov) {
 function formatWorkbenchOutcomeText(sub = {}) {
     const mode = sub.mode || 'text';
     const gov = normalizeSubRuleGovernance(sub);
-    if (gov.channel === 'monitor' || gov.operator === 'monitor_only') {
-        return '楼层胶囊监测 · 可一键 AI 润色';
-    }
-    if (gov.operator === 'ai_rewrite' || getRewriteMode(sub) === 'ai') {
-        return '副 API 局部整句润色';
+    if (gov.isSmartAi) {
+        return gov.aiScope === 'full_passage'
+            ? '全篇润色改写 · 关自动进智能监控'
+            : '智能改写 · 关自动进智能监控';
     }
     if (gov.operator === 'clause_surgery') {
         return gov.channel === 'prompt'
-            ? '仅不喂 AI · 短句整句切除 + 主语继承'
+            ? '仅提示词 · 短句整句切除 + 主语继承'
             : '短句整句切除 · 主语继承 · 句尾升格';
     }
     if (gov.operator === 'obfuscate') {
@@ -492,7 +495,7 @@ function formatWorkbenchOutcomeText(sub = {}) {
     const replacements = Array.isArray(sub.replacements) ? sub.replacements : [];
     const nonEmpty = replacements.map((item) => String(item ?? '').replace(/\r/g, '').trim()).filter(Boolean);
     if (gov.operator === 'word_delete' || replacements.length === 0 || nonEmpty.length === 0) {
-        if (gov.channel === 'prompt') return '仅不喂 AI · 静默剥离';
+        if (gov.channel === 'prompt') return '仅提示词 · 静默剥离';
         return gov.clauseSurgery ? '直接剥离 · 边界标点缝合' : '直接删除';
     }
     if (gov.operator === 'pattern_unwrap' || (replacements.length === 1 && mode === 'regex' && /\$\d/.test(String(replacements[0] ?? '')))) {
@@ -507,37 +510,34 @@ function formatWorkbenchOutcomeText(sub = {}) {
     const sample = nonEmpty.slice(0, 3).map((item) => safeHtml(item.replace(/\n/g, ' ↵ '))).join(' / ');
     const hasEmptyOption = nonEmpty.length < replacements.length;
     const suffix = nonEmpty.length > 3 ? ` 等 ${replacements.length} 项` : (hasEmptyOption ? ` 等 ${replacements.length} 项(含删)` : '');
-    const verb = gov.densityGate.enabled
-        ? `满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst} → `
-        : (gov.pickStrategy === 'hash' ? '哈希轮换 → ' : '候选 → ');
+    const verb = gov.pickStrategy === 'hash' ? '稳定轮换 → ' : '随机选取 → ';
     return `${verb}${sample}${suffix}`;
 }
 
 function matchesWorkbenchCategory(sub = {}, category = 'all') {
     if (!category || category === 'all') return true;
     const gov = normalizeSubRuleGovernance(sub);
-    const isAi = gov.operator === 'ai_rewrite' || getRewriteMode(sub) === 'ai';
     switch (category) {
         case 'clause_surgery':
             return gov.operator === 'clause_surgery';
         case 'word_delete':
         case 'clean':
-            return gov.operator === 'word_delete' && gov.channel !== 'prompt' && gov.channel !== 'monitor';
+            return gov.operator === 'word_delete' && !gov.isSmartAi && gov.channel !== 'prompt';
         case 'pattern_unwrap':
             return gov.operator === 'pattern_unwrap';
         case 'hash_pool':
         case 'hash':
-            return gov.operator === 'hash_pool' && gov.channel !== 'monitor';
+            return gov.operator === 'hash_pool' && !gov.isSmartAi;
         case 'obfuscate':
             return gov.operator === 'obfuscate';
         case 'density':
             return gov.densityGate.enabled === true;
         case 'prompt':
-            return gov.channel === 'prompt';
+            return !gov.isSmartAi && gov.channel === 'prompt';
         case 'monitor':
-            return gov.channel === 'monitor' || gov.operator === 'monitor_only';
+            return gov.isSmartAi;
         case 'ai':
-            return isAi;
+            return gov.isSmartAi || gov.aiUpgrade === true;
         default:
             return true;
     }
@@ -548,29 +548,26 @@ function summarizeGroupWorkbenchMeta(subRules = []) {
     const parts = [`${subRules.length} 条`];
     const operatorSet = new Set();
     let allPrompt = true;
-    let allMonitor = true;
-    let hasDensity = false;
+    let allSmartAi = true;
     let skipDialogueCount = 0;
 
     subRules.forEach((sub) => {
         const gov = normalizeSubRuleGovernance(sub);
         operatorSet.add(gov.operator);
-        if (gov.channel !== 'prompt') allPrompt = false;
-        if (gov.channel !== 'monitor' && gov.operator !== 'monitor_only') allMonitor = false;
-        if (gov.densityGate.enabled) hasDensity = true;
+        if (gov.isSmartAi || gov.channel !== 'prompt') allPrompt = false;
+        if (!gov.isSmartAi) allSmartAi = false;
         if (gov.skipDialogue) skipDialogueCount += 1;
     });
 
-    if (allMonitor) {
-        parts.push('软八股监测');
+    if (allSmartAi) {
+        parts.push('智能改写');
     } else if (allPrompt) {
-        parts.push('仅不喂AI');
+        parts.push('仅提示词');
     } else {
         for (const op of operatorSet) {
             parts.push(getOperatorDisplayLabel(op));
             if (parts.length >= 3) break;
         }
-        if (hasDensity && parts.length < 3) parts.push('密度闸门');
     }
     if (skipDialogueCount === subRules.length && parts.length < 4) parts.push('跳对白');
     return parts.slice(0, 3).join(' · ');
@@ -578,15 +575,12 @@ function summarizeGroupWorkbenchMeta(subRules = []) {
 
 function getChannelCycleDescriptor(channel) {
     if (channel === 'prompt') {
-        return { label: '仅不喂AI', next: 'monitor', className: 'is-prompt', title: '当前：仅在发送给模型前静默剥离（点击切换为：仅监测）' };
-    }
-    if (channel === 'monitor') {
-        return { label: '仅监测', next: 'both', className: 'is-monitor', title: '当前：仅在楼层角标提示软八股（点击切换为：正文+喂AI净化）' };
+        return { label: '仅提示词', next: 'display', className: 'is-prompt', title: '当前：屏幕保留原文，仅发给主模型的提示词中洗净（点击切换为：仅显示）' };
     }
     if (channel === 'display') {
-        return { label: '仅正文', next: 'prompt', className: 'is-both', title: '当前：仅净化正文显示（点击切换为：仅不喂AI）' };
+        return { label: '仅显示', next: 'both', className: 'is-display', title: '当前：仅改屏幕显示，发给主模型的提示词保留原文（点击切换为：显示+提示词）' };
     }
-    return { label: '正文净化', next: 'prompt', className: 'is-both', title: '当前：正文显示与喂AI双通道净化（点击切换为：仅不喂AI）' };
+    return { label: '显示+提示词', next: 'prompt', className: 'is-both', title: '当前：屏幕显示与发给主模型的提示词同时净化（点击切换为：仅提示词）' };
 }
 
 function buildInlineClauseSurgeryBarHtml(ruleIndex, subIdx, gov) {
@@ -692,6 +686,10 @@ export function renderTags() {
             const channelCycle = getChannelCycleDescriptor(gov.channel);
             const clauseBarHtml = buildInlineClauseSurgeryBarHtml(i, subIdx, gov);
 
+            const channelControlHtml = gov.isSmartAi
+                ? `<span class="blai-wb-channel-btn is-smart-ai" title="${gov.aiScope === 'full_passage' ? '仅在副 API 全篇润色模式生效，关闭自动改写时仅入智能监控' : '智能改写：开启自动改写时副 API 自动重写，关闭时零开销归入智能监控'}">${gov.aiScope === 'full_passage' ? '仅全篇' : '智能监控/AI'}</span>`
+                : `<button type="button" class="blai-wb-channel-btn ${channelCycle.className}" data-rule-index="${i}" data-subrule-index="${subIdx}" data-next-channel="${channelCycle.next}" title="${channelCycle.title}">${channelCycle.label}</button>`;
+
             return `
                 <div class="blai-wb-row-wrap ${subEnabled ? '' : 'blai-is-disabled'}">
                     <div class="blai-wb-row ${subEnabled ? '' : 'blai-is-disabled'}">
@@ -700,7 +698,7 @@ export function renderTags() {
                             <span class="blai-wb-row-indicator" aria-hidden="true"></span>
                             <span class="blai-visually-hidden">启停条目 ${primaryTitle}</span>
                         </label>
-                        <button type="button" class="blai-wb-row-main" data-rule-index="${i}" data-subrule-index="${subIdx}" title="点击编辑此条目的算子与判定关卡">
+                        <button type="button" class="blai-wb-row-main" data-rule-index="${i}" data-subrule-index="${subIdx}" title="点击编辑此条目的算子与判定条件">
                             <span class="blai-wb-row-head">
                                 <span class="blai-wb-row-title">${primaryTitle}</span>
                                 <span class="blai-wb-row-meta">${metaLine}</span>
@@ -710,7 +708,7 @@ export function renderTags() {
                                 <span class="blai-wb-expr-dst">${outcomeText}</span>
                             </span>
                         </button>
-                        <button type="button" class="blai-wb-channel-btn ${channelCycle.className}" data-rule-index="${i}" data-subrule-index="${subIdx}" data-next-channel="${channelCycle.next}" title="${channelCycle.title}">${channelCycle.label}</button>
+                        ${channelControlHtml}
                         <button type="button" class="blai-wb-row-del" data-rule-index="${i}" data-subrule-index="${subIdx}" title="删除此条规则" aria-label="删除此条规则"><i class="fas fa-trash-can" aria-hidden="true"></i></button>
                     </div>
                     ${clauseBarHtml}
@@ -781,7 +779,10 @@ export function renderTags() {
 
     const totalSubRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules) ? rule.subRules.length : 0), 0);
     const aiRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules)
-        ? rule.subRules.filter((sub) => sub?.rewriteMode === 'ai' || sub?.operator === 'ai_rewrite' || sub?.aiUpgrade === true || sub?.governance?.aiUpgrade === true).length
+        ? rule.subRules.filter((sub) => {
+            const gov = normalizeSubRuleGovernance(sub);
+            return gov.isSmartAi || gov.aiUpgrade === true;
+        }).length
         : 0), 0);
     $('#blai-rule-group-count').text(String(rules.length));
     $('#blai-subrule-total-count').text(String(totalSubRuleCount));
@@ -789,7 +790,7 @@ export function renderTags() {
 
     const summaryText = isFiltering
         ? `当前筛选命中 ${visibleGroupsCount} 组 · ${visibleSubRulesCount} 条规则`
-        : '点击条目编辑底层算子 · 右侧通道按钮一键切换正文/不喂AI/监测';
+        : '点击条目编辑底层算子 · 右侧按钮一键切换显示/提示词生效位置';
     syncWorkbenchFilterControlsUi(summaryText);
     markRulesUiDirty(false);
 }
@@ -888,10 +889,13 @@ export function openSingleRuleModal(index, options = {}) {
     $('#blai-subrule-edit-modal .blai-help-tip-box').remove();
     $('#blai-subrule-edit-modal .blai-help-tip-btn').removeClass('is-open').attr('aria-expanded', 'false');
 
+    const modalOp = gov.isSmartAi ? 'ai_rewrite' : gov.operator;
     $('#blai-modal-sub-mode').val(mode).data('current-mode', mode);
-    $('#blai-modal-sub-operator').val(gov.operator);
-    $('#blai-modal-sub-rewrite-mode').val(gov.operator === 'ai_rewrite' ? 'ai' : rewriteMode);
+    $('#blai-modal-sub-operator').val(modalOp);
+    $('#blai-modal-sub-rewrite-mode').val(modalOp === 'ai_rewrite' ? 'ai' : rewriteMode);
     $('#blai-modal-sub-ai-upgrade').prop('checked', gov.aiUpgrade === true);
+    $('#blai-modal-sub-ai-upgrade-scope').val(gov.aiScope === 'full_passage' ? 'full_passage' : 'all');
+    $('#blai-modal-sub-full-passage-only').prop('checked', gov.isSmartAi && gov.aiScope === 'full_passage');
     $('#blai-modal-sub-target').val(tStr);
     setSingleRuleReplacementEditor(mode, replacements);
     $('#blai-modal-sub-remark').val(remark);
@@ -905,19 +909,15 @@ export function openSingleRuleModal(index, options = {}) {
     $('#blai-modal-sub-obfuscate-mode').val(gov.obfuscateMode);
     $('#blai-modal-sub-obfuscate-sep').val(gov.obfuscateSeparator);
 
-    $('#blai-modal-sub-channel').val(gov.channel);
+    $('#blai-modal-sub-channel').val(gov.channel === 'monitor' ? 'both' : gov.channel);
     $('#blai-modal-sub-pick-strategy').val(gov.pickStrategy);
     $('#blai-modal-sub-skip-dialogue').prop('checked', gov.skipDialogue);
     $('#blai-modal-sub-clause-surgery').prop('checked', gov.clauseSurgery);
-    $('#blai-modal-sub-density-enabled').prop('checked', gov.densityGate.enabled);
-    $('#blai-modal-sub-density-min').val(gov.densityGate.minFloorHits);
-    $('#blai-modal-sub-density-keep').val(gov.densityGate.keepFirst);
-    $('#blai-modal-sub-density-inputs').prop('hidden', !gov.densityGate.enabled);
     $('#blai-modal-sub-protect-words').val(gov.protectWords.join(', '));
     const shouldOpenGovernanceDrawer = Boolean(activeSub) && (
-        (gov.channel !== 'both' && gov.operator !== 'monitor_only')
+        (!gov.isSmartAi && gov.channel !== 'both')
+        || (gov.isSmartAi && gov.aiScope === 'full_passage')
         || gov.protectWords.length > 0
-        || gov.densityGate.enabled
     );
     $('#blai-modal-sub-governance').prop('open', shouldOpenGovernanceDrawer);
 

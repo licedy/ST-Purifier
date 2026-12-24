@@ -61,6 +61,29 @@ function findNewlyIntroducedOilClichés(originalSlice, rewrittenText, patterns =
     return newlyIntroduced;
 }
 
+export const DEFAULT_AI_GUARD_CONFIG = Object.freeze({
+    checkLength: true,
+    checkEmpty: true,
+    checkOilPatterns: true,
+    sanitizeEmDash: true,
+});
+
+export function resolveAiGuardConfig(settings = {}) {
+    const raw = settings?.aiGuardConfig && typeof settings.aiGuardConfig === 'object'
+        ? settings.aiGuardConfig
+        : {};
+    const customList = Array.isArray(settings?.aiGuardOilPatterns)
+        ? settings.aiGuardOilPatterns.map((item) => String(item ?? '').trim()).filter(Boolean)
+        : null;
+    return {
+        checkLength: raw.checkLength !== false,
+        checkEmpty: raw.checkEmpty !== false,
+        checkOilPatterns: raw.checkOilPatterns !== false,
+        sanitizeEmDash: raw.sanitizeEmDash !== false,
+        oilPatterns: customList !== null ? customList : [...DEFAULT_AI_OIL_PATTERNS],
+    };
+}
+
 /**
  * Validates and guards AI rewrite replacements before writeback.
  * Rejected candidates safely fall back to the original slice with an `ai-guard-*` strategy tag.
@@ -81,9 +104,8 @@ export function validateAndGuardAiReplacements(originalText, replacements = [], 
         };
     }
 
-    const oilPatterns = Array.isArray(settings?.aiGuardOilPatterns) && settings.aiGuardOilPatterns.length > 0
-        ? settings.aiGuardOilPatterns
-        : DEFAULT_AI_OIL_PATTERNS;
+    const cfg = resolveAiGuardConfig(settings);
+    const oilPatterns = cfg.oilPatterns;
 
     let rejectedCount = 0;
     let sanitizedCount = 0;
@@ -101,7 +123,7 @@ export function validateAndGuardAiReplacements(originalText, replacements = [], 
 
         // Check 1: Length explosion guard
         const maxAllowedLen = Math.max(Math.round(origSlice.length * 2.2) + 24, 120);
-        if (origSlice.length >= 6 && nextText.length > maxAllowedLen) {
+        if (cfg.checkLength && origSlice.length >= 6 && nextText.length > maxAllowedLen) {
             rejectedCount += 1;
             details.push({
                 start: item.start,
@@ -119,7 +141,7 @@ export function validateAndGuardAiReplacements(originalText, replacements = [], 
         }
 
         // Check 2: Accidental total deletion of a full sentence
-        if (origSlice.length >= 24 && nextText.trim().length === 0) {
+        if (cfg.checkEmpty && origSlice.length >= 24 && nextText.trim().length === 0) {
             rejectedCount += 1;
             details.push({
                 start: item.start,
@@ -136,7 +158,9 @@ export function validateAndGuardAiReplacements(originalText, replacements = [], 
         }
 
         // Check 3: Anti-re-oiling guard (newly introduced AI clichés not in original text)
-        const newlyIntroducedOil = findNewlyIntroducedOilClichés(origSlice, nextText, oilPatterns);
+        const newlyIntroducedOil = cfg.checkOilPatterns && oilPatterns.length > 0
+            ? findNewlyIntroducedOilClichés(origSlice, nextText, oilPatterns)
+            : [];
         if (newlyIntroducedOil.length > 0) {
             rejectedCount += 1;
             details.push({
@@ -154,15 +178,17 @@ export function validateAndGuardAiReplacements(originalText, replacements = [], 
         }
 
         // Check 4: Unprompted new em-dash sanitizer
-        const dashPass = sanitizeExcessNewEmDashes(origSlice, nextText);
-        if (dashPass.sanitized) {
-            nextText = dashPass.text;
-            sanitizedCount += 1;
-            details.push({
-                start: item.start,
-                end: item.end,
-                reason: 'emdash-sanitized',
-            });
+        if (cfg.sanitizeEmDash) {
+            const dashPass = sanitizeExcessNewEmDashes(origSlice, nextText);
+            if (dashPass.sanitized) {
+                nextText = dashPass.text;
+                sanitizedCount += 1;
+                details.push({
+                    start: item.start,
+                    end: item.end,
+                    reason: 'emdash-sanitized',
+                });
+            }
         }
 
         guarded.push({

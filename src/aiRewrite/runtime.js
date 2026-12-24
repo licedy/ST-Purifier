@@ -1,7 +1,7 @@
 import { defaultAiRewriteSettings } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
 import { streamingRuntimeState } from '../host/streamingState.js';
-import { aiRewriteState } from './state.js';
+import { aiRewriteState, clearFloorAiRewriteStatuses, setFloorAiRewriteStatus } from './state.js';
 import { logger } from '../log.js';
 import { isAssistantMessage } from '../diff/tracking.js';
 import { getMessageDiffMeta, isMessageDiffReverted } from '../diff/messageMeta.js';
@@ -23,9 +23,9 @@ import {
     resolveManualProgramTail,
     validateAutomaticAiRewriteContent,
 } from './task.js';
-import { applyAcceptedRewrites, applyProgramFallbackRewrites } from './apply.js';
-import { groupRewriteItemsByPrompt, normalizeLimit, renderPrompt } from './planning.js';
-import { isAiRewriteResponseFormatError, parseAiResponse } from './response.js';
+import { applyAcceptedRewrites, applyFullPassageRewrite, applyProgramFallbackRewrites } from './apply.js';
+import { buildFullPassagePromptPlan, groupRewriteItemsByPrompt, normalizeLimit, renderPrompt } from './planning.js';
+import { isAiRewriteResponseFormatError, parseAiResponse, parseAndRestoreFullPassageResponse } from './response.js';
 import {
     buildRewriteItems,
     countMatchedAiRules,
@@ -40,6 +40,8 @@ import { collectXmlCommentRanges } from './commentProtection.js';
 import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
 import { buildRadarHitFingerprint, getFloorIgnoredFingerprints } from '../governance/floorPins.js';
 import { scanGovernanceRadar } from '../governance/radar.js';
+import { resolveCrossFloorConfig } from '../governance/crossFloorRadar.js';
+import { injectDiffButtons } from '../diff/view.js';
 
 // Owns normal-message readiness/scheduling, request orchestration, pending/final-cleanse,
 // retry/cancellation, status UI, and accepted/fallback routing; task checks, matching,
@@ -386,6 +388,19 @@ function formatAiRewriteCompletionMessage(task, message) {
     return `${message} · 用时 ${elapsedSeconds.toFixed(1)} 秒`;
 }
 
+function updateFloorStatusAndBadge(task, status, errorMessage = '') {
+    const chatId = String(task?.chatId || getCurrentChatIdentity() || '');
+    const index = Number(task?.index);
+    const branchKey = String(task?.branchKey || 'main');
+    if (!Number.isInteger(index) || index < 0) return;
+    setFloorAiRewriteStatus(chatId, index, branchKey, status, errorMessage);
+    try {
+        injectDiffButtons([index]);
+    } catch {
+        // Ignore DOM refresh errors in headless/test runs
+    }
+}
+
 function finishAiRewriteApply(task, accepted) {
     const rewriteState = aiRewriteState;
     if (isSameAiRewriteTask(rewriteState.pendingApply?.task, task)) rewriteState.pendingApply = null;
@@ -396,14 +411,18 @@ function finishAiRewriteApply(task, accepted) {
             generationId: task.generationId || '',
             reason: freshnessIssue,
         }, 'warn');
+        updateFloorStatusAndBadge(task, 'failed', '消息状态已变化，未写回');
         notifyAiRewriteStatus('error', 'AI 改写失败', '消息状态已变化，未写回', { timeOut: 8000, extendedTimeOut: 16000 });
         if (task.automatic === true) generationLifecycle.clearStreamingProgram(task.generationId);
         return { status: 'stale' };
     }
 
-    const applyResult = applyAcceptedRewrites(task, accepted);
+    const applyResult = task.rewriteStyleMode === 'full_passage'
+        ? applyFullPassageRewrite(task, accepted.get('__full_passage__'))
+        : applyAcceptedRewrites(task, accepted);
     const appliedCount = applyResult.appliedCount || 0;
     if (applyResult.rejectedCount > 0) {
+        updateFloorStatusAndBadge(task, appliedCount > 0 ? 'done' : 'failed', appliedCount > 0 ? '' : '部分目标被安全校验拦截');
         notifyAiRewriteStatus('warning', '部分目标未完成清理', `已应用 ${appliedCount} 项；${applyResult.rejectedCount} 项仍有回抄风险，保留原文。`, { timeOut: 8000 });
         return { status: 'partial', applyResult };
     }
@@ -412,6 +431,7 @@ function finishAiRewriteApply(task, accepted) {
             generationId: task.generationId || '',
             unchangedCount: applyResult.unchangedCount,
         }, 'warn');
+        updateFloorStatusAndBadge(task, 'done');
         notifyAiRewriteStatus('warning', '部分目标未产生修改',
             `有 ${applyResult.unchangedCount} 项保持原文；请检查是否属于规则例外，不能据此确认清理完成。`, { timeOut: 8000 });
         return { status: 'unchanged-targets', applyResult };
@@ -420,8 +440,13 @@ function finishAiRewriteApply(task, accepted) {
         recordAiRewriteDebug('run-success', {
             generationId: task.generationId || '',
             appliedCount,
+            rewriteStyleMode: task.rewriteStyleMode || 'targeted',
         });
-        notifyAiRewriteStatus('success', 'AI 改写成功', formatAiRewriteCompletionMessage(task, `已应用 ${appliedCount} 个句子改写`), { timeOut: 5000 });
+        updateFloorStatusAndBadge(task, 'done');
+        const successText = task.rewriteStyleMode === 'full_passage'
+            ? '已完成全篇润色'
+            : `已应用 ${appliedCount} 个句子改写`;
+        notifyAiRewriteStatus('success', 'AI 改写成功', formatAiRewriteCompletionMessage(task, successText), { timeOut: 5000 });
         return { status: 'applied', applyResult };
     }
     if (applyResult.reason !== 'no-text-change') {
@@ -429,6 +454,7 @@ function finishAiRewriteApply(task, accepted) {
             generationId: task.generationId || '',
             reason: applyResult.reason,
         }, 'warn');
+        updateFloorStatusAndBadge(task, 'failed', applyResult.reason || '改写未能写回');
         const fallbackResult = applyAiProgramFallback(task, applyResult.reason || 'apply-failed');
         if (fallbackResult.applied) return { status: 'fallback-applied', applyResult, fallbackResult };
         if (task.automatic === true) generationLifecycle.clearStreamingProgram(task.generationId);
@@ -444,6 +470,7 @@ function finishAiRewriteApply(task, accepted) {
         acceptedCount: accepted.size,
         reason: 'no-text-change',
     });
+    updateFloorStatusAndBadge(task, 'done');
     notifyAiRewriteStatus('warning', 'AI 未产生新修改', formatAiRewriteCompletionMessage(task, '没有新的文本变更需要写入；请检查清理结果'), { timeOut: 5000 });
     return { status: 'no-change', applyResult };
 }
@@ -694,6 +721,7 @@ export function resetAiRewriteRuntimeState(reason = 'reset') {
     state.finalCleanseSequence = 0;
     state.finalCleanseByMessageKey.clear();
     state.pendingApply = null;
+    clearFloorAiRewriteStatuses();
     const session = generationLifecycle.getActive();
     if (session) session.contentIdentity = null;
 }
@@ -781,37 +809,54 @@ function buildAiRewriteCandidate(payload, options = {}) {
         }
     }
 
+    const rewriteStyleMode = taskSettings.aiSettings?.rewriteStyleMode === 'full_passage'
+        ? 'full_passage'
+        : 'targeted';
     const rawRuleMatches = collectAiMatches(sourceText, settings, taskSettings.aiSettings, {
-        includeMonitor: !isAutomatic,
+        rewriteStyleMode,
     });
     const ruleMatches = ignoredMonitorRuleMatches.size > 0
         ? rawRuleMatches.filter((m) => {
-            if (m?.governance?.channel !== 'monitor') return true;
+            if (!m?.governance?.isSmartAi) return true;
             return !ignoredMonitorRuleMatches.has(`${m.ruleName || ''}|${m.matchedText || ''}`);
         })
         : rawRuleMatches;
 
-    const shouldIncludeCrossFloor = isAutomatic
-        ? settings?.crossFloorRadarEnabled === true
-        : settings?.crossFloorRadarEnabled !== false;
+    const crossCfg = resolveCrossFloorConfig(settings);
+    const shouldIncludeCrossFloor = settings?.crossFloorRadarEnabled !== false && crossCfg.includeInAiRewrite;
     const crossFloorMatches = shouldIncludeCrossFloor
         ? collectCrossFloorAiMatches(sourceText, chat, index, settings, taskSettings.aiSettings, {
             ignoredFingerprints,
         })
         : [];
     const matches = [...ruleMatches, ...crossFloorMatches].sort((a, b) => a.start - b.start || a.end - b.end);
-    if (matches.length === 0) {
-        return { task: null, reason: wholeMessage ? '整条消息内未命中待润色规则、软八股或跨层复读项' : `<${tagName}> 内未命中待润色规则、软八股或跨层复读项` };
+
+    if (matches.length === 0 && !(rewriteStyleMode === 'full_passage' && !isAutomatic)) {
+        return { task: null, reason: wholeMessage ? '整条消息内未命中待润色规则或跨层复读项' : `<${tagName}> 内未命中待润色规则或跨层复读项` };
     }
-    const originalItems = buildRewriteItems(
-        sourceText,
-        matches,
-        taskSettings.settings,
-        taskSettings.aiSettings,
-        { includeProgramFallback: !isAutomatic },
-    );
-    if (originalItems.length === 0) {
-        return { task: null, reason: '命中内容没有可改写句子' };
+
+    let originalItems = [];
+    let fullPassagePlan = null;
+    if (rewriteStyleMode === 'full_passage') {
+        const built = buildFullPassagePromptPlan(sourceText, matches, taskSettings.settings, taskSettings.aiSettings);
+        if (!built.plan || !built.prompt) {
+            return { task: null, reason: '正文作用域内没有可润色内容' };
+        }
+        fullPassagePlan = built.plan;
+        originalItems = matches.length > 0
+            ? buildRewriteItems(sourceText, matches, taskSettings.settings, taskSettings.aiSettings, { includeProgramFallback: !isAutomatic })
+            : [];
+    } else {
+        originalItems = buildRewriteItems(
+            sourceText,
+            matches,
+            taskSettings.settings,
+            taskSettings.aiSettings,
+            { includeProgramFallback: !isAutomatic },
+        );
+        if (originalItems.length === 0) {
+            return { task: null, reason: '命中内容没有可改写句子' };
+        }
     }
 
     const contentIdentity = isAutomatic
@@ -824,6 +869,7 @@ function buildAiRewriteCandidate(payload, options = {}) {
         recordAiRewriteDebug('task-ready', {
             index,
             branchKey,
+            rewriteStyleMode,
             scopeMode: wholeMessage ? 'whole-message' : 'xml',
             xmlTag: tagName,
             segmentCount: segments.length,
@@ -844,6 +890,9 @@ function buildAiRewriteCandidate(payload, options = {}) {
             settings: taskSettings.settings,
             aiSettings: taskSettings.aiSettings,
             programProcessors: taskSettings.programProcessors,
+            rewriteStyleMode,
+            fullPassageMatches: matches,
+            fullPassagePlan,
             index,
             messageRef: msg,
             branchKey,
@@ -1020,6 +1069,62 @@ export function maybeNotifyAiRewriteReadyFromStreamingText(messageId, text, life
 
 async function requestAcceptedRewritesOnce(task, rewriteState, attempt, maxAttempts, accepted, completedGroupKeys) {
     const timeoutMs = normalizeLimit(task.aiSettings.timeoutMs, defaultAiRewriteSettings.timeoutMs, 1000, 120000);
+    if (task.rewriteStyleMode === 'full_passage') {
+        if (completedGroupKeys.has('full-passage')) return { stale: false, accepted };
+        const freshnessIssueBeforeFetch = getTaskFreshnessIssue(task);
+        if (freshnessIssueBeforeFetch) {
+            recordAiRewriteDebug('request-stale-before-fetch', {
+                generationId: task.generationId || '',
+                reason: freshnessIssueBeforeFetch,
+            }, 'warn');
+            return { stale: true, accepted };
+        }
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort('timeout'), timeoutMs);
+        rewriteState.activeController = controller;
+        rewriteState.activeTask = task;
+        try {
+            const built = buildFullPassagePromptPlan(
+                task.snapshotText,
+                task.fullPassageMatches || [],
+                task.settings,
+                task.aiSettings,
+            );
+            task.fullPassagePlan = built.plan;
+            logger.info(`发送全篇润色请求：第 ${attempt}/${maxAttempts} 次，标出问题 ${built.plan?.issueCount || 0} 处`);
+            notifyAiRewriteProgress(task, 1, 1, attempt, maxAttempts);
+            const rawResponse = await requestAiRewrite(built.prompt, task.aiSettings, controller.signal, task);
+            const freshnessIssue = getTaskFreshnessIssue(task);
+            if (freshnessIssue) {
+                recordAiRewriteDebug('request-stale-after-fetch', { generationId: task.generationId || '', reason: freshnessIssue }, 'warn');
+                return { stale: true, accepted };
+            }
+            const restoredFullText = parseAndRestoreFullPassageResponse(rawResponse, built.plan);
+            accepted.set('__full_passage__', restoredFullText);
+            completedGroupKeys.add('full-passage');
+            return { stale: false, accepted };
+        } catch (err) {
+            const abortReason = controller.signal.aborted ? String(controller.signal.reason || 'aborted') : '';
+            if (abortReason && abortReason !== 'timeout') {
+                return { cancelled: true, cancelReason: abortReason, accepted };
+            }
+            const reason = abortReason === 'timeout' ? '请求超时' : (err?.message || '请求未完成');
+            if (isAiRewriteResponseFormatError(err)) throw err;
+            if (isBadRequestError(err)) throw new AiRewriteRequestFormatError(reason, err);
+            const wrapped = new Error(reason);
+            wrapped.cause = err;
+            wrapped.attempt = attempt;
+            wrapped.maxAttempts = maxAttempts;
+            throw wrapped;
+        } finally {
+            clearTimeout(timeoutId);
+            if (rewriteState.activeTask === task && rewriteState.activeController === controller) {
+                rewriteState.activeController = null;
+                rewriteState.activeTask = null;
+            }
+        }
+    }
+
     const groups = groupRewriteItemsByPrompt(task.items, task.aiSettings);
     for (const [groupOffset, group] of groups.entries()) {
         if (completedGroupKeys.has(group.key)) {
@@ -1187,6 +1292,7 @@ async function runAiRewriteForMessage(payload, options = {}) {
         finalCleanseSequence: options.finalCleanseSequence ?? (Number(rewriteState.finalCleanseSequence) || 0),
     };
     rewriteState.runningTask = task;
+    updateFloorStatusAndBadge(task, 'running');
 
     try {
         const maxAttempts = getAiRetryCount(aiSettings) + 1;
@@ -1197,6 +1303,7 @@ async function runAiRewriteForMessage(payload, options = {}) {
                 const result = await requestAcceptedRewritesOnce(task, rewriteState, attempt, maxAttempts, accepted, completedGroupKeys);
                 if (result?.cancelled) {
                     if (task.automatic === true) generationLifecycle.markRequestFailed(task.generationId, 'request-cancelled');
+                    updateFloorStatusAndBadge(task, 'idle');
                     recordAiRewriteDebug('run-cancelled', {
                         generationId: task.generationId || '',
                         reason: result.cancelReason || 'request-cancelled',
@@ -1206,6 +1313,7 @@ async function runAiRewriteForMessage(payload, options = {}) {
                 if (result?.stale) {
                     const freshnessIssue = getTaskFreshnessIssue(task) || 'stale';
                     if (task.automatic === true) generationLifecycle.markRequestFailed(task.generationId, freshnessIssue);
+                    updateFloorStatusAndBadge(task, 'failed', '消息已变化，未写回');
                     recordAiRewriteDebug('run-stale', { generationId: task.generationId || '', reason: freshnessIssue }, 'warn');
                     notifyAiRewriteStatus('error', 'AI 改写失败', '消息已变化，未写回', { timeOut: 8000, extendedTimeOut: 16000 });
                     return;
@@ -1226,9 +1334,11 @@ async function runAiRewriteForMessage(payload, options = {}) {
         if (task.automatic === true) generationLifecycle.markRequestSucceeded(task.generationId);
         return finishOrDeferAiRewriteApply(task, accepted);
     } catch (err) {
-        if (task.automatic === true) generationLifecycle.markRequestFailed(task.generationId, err?.message || 'request-failed');
+        const failReason = String(err?.message || '请求未完成').slice(0, 120);
+        if (task.automatic === true) generationLifecycle.markRequestFailed(task.generationId, failReason);
+        updateFloorStatusAndBadge(task, 'failed', failReason);
         logger.warn('AI 改写失败', err);
-        recordAiRewriteDebug('run-error', { generationId: task.generationId || '', reason: err?.message || '请求未完成' }, 'warn');
+        recordAiRewriteDebug('run-error', { generationId: task.generationId || '', reason: failReason }, 'warn');
         if (isTaskStillFresh(task)) {
             if (!hasFinalCleanseAfterTaskStart(task)) {
                 deferAiRewriteFallbackUntilFinalCleanse(task, 'ai-failed');
@@ -1237,7 +1347,7 @@ async function runAiRewriteForMessage(payload, options = {}) {
             const fallbackResult = applyAiProgramFallback(task, 'ai-failed');
             if (fallbackResult.applied) return { status: 'fallback-applied', fallbackResult };
         }
-        notifyAiRewriteStatus('error', 'AI 改写失败', err?.message || '请求未完成', { timeOut: 8000, extendedTimeOut: 16000 });
+        notifyAiRewriteStatus('error', 'AI 改写失败', failReason, { timeOut: 8000, extendedTimeOut: 16000 });
     } finally {
         if (rewriteState.runningTask === task) rewriteState.runningTask = null;
         if (isSameAiRewriteTask(rewriteState.statusDismissedTask, task)) {
@@ -1312,6 +1422,20 @@ export function requestManualAiRewriteForMessage(payload) {
     const task = taskCheck.task;
     if (!task) {
         recordAiRewriteDebug('not-sent', { reason: taskCheck.reason || '未满足发送条件', manual: true }, 'warn');
+        if (taskCheck.fallbackTask) {
+            updateFloorStatusAndBadge(taskCheck.fallbackTask, 'failed', taskCheck.reason || '未满足发送条件');
+        } else {
+            const idx = getAiRewriteMessageId(payload);
+            const { chat } = getAppContext();
+            const msg = Array.isArray(chat) && idx >= 0 && idx < chat.length ? chat[idx] : null;
+            if (msg) {
+                updateFloorStatusAndBadge(
+                    { chatId: getCurrentChatIdentity(), index: idx, branchKey: getMessageDiffBranchKey(msg) },
+                    'failed',
+                    taskCheck.reason || '未满足发送条件',
+                );
+            }
+        }
         notifyAiRewriteStatus('error', 'AI 改写未发送', taskCheck.reason || '未满足发送条件');
         clearAiRewriteStatusToast();
         return false;

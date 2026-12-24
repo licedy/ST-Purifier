@@ -6,6 +6,17 @@ import { collectDialogueRanges } from './dialogue.js';
 import { fnv1a32 } from './hash.js';
 
 export const DEFAULT_CROSS_FLOOR_WINDOW = 4;
+export const DEFAULT_CROSS_FLOOR_CONFIG = Object.freeze({
+    windowSize: 4,
+    detectOpening: true,
+    detectClosing: true,
+    detectMotifs: true,
+    minMotifLen: 4,
+    maxMotifs: 6,
+    showInFloorBadge: true,
+    promptMaskEnabled: true,
+    includeInAiRewrite: true,
+});
 const MIN_BOUNDARY_NORM_LEN = 6;
 const BOUNDARY_JACCARD_THRESHOLD = 0.55;
 const MIN_MOTIF_CLAUSE_LEN = 4;
@@ -15,6 +26,29 @@ const MIN_REMAINING_PROSE_AFTER_MASK = 20;
 const CJK_CORE_REGEX = /[\u4e00-\u9fffA-Za-z0-9]/gu;
 const CLAUSE_SPLIT_REGEX = /[。！？!?\n；;，,]+/u;
 const SUB_CLAUSE_SPLIT_REGEX = /[，,、：:。！？!?\n；;（）()\[\]【】—…\s]+/u;
+
+function clampInt(value, min, max, fallback) {
+    const parsed = Number.parseInt(value, 10);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(Math.max(parsed, min), max);
+}
+
+export function resolveCrossFloorConfig(settings = {}) {
+    const raw = settings?.crossFloorConfig && typeof settings.crossFloorConfig === 'object'
+        ? settings.crossFloorConfig
+        : {};
+    return {
+        windowSize: clampInt(raw.windowSize, 2, 10, DEFAULT_CROSS_FLOOR_CONFIG.windowSize),
+        detectOpening: raw.detectOpening !== false,
+        detectClosing: raw.detectClosing !== false,
+        detectMotifs: raw.detectMotifs !== false,
+        minMotifLen: clampInt(raw.minMotifLen, 4, 10, DEFAULT_CROSS_FLOOR_CONFIG.minMotifLen),
+        maxMotifs: clampInt(raw.maxMotifs, 1, 12, DEFAULT_CROSS_FLOOR_CONFIG.maxMotifs),
+        showInFloorBadge: raw.showInFloorBadge !== false,
+        promptMaskEnabled: raw.promptMaskEnabled !== false,
+        includeInAiRewrite: raw.includeInAiRewrite !== false,
+    };
+}
 
 function isAssistantRecord(entry) {
     if (!entry || typeof entry !== 'object') return false;
@@ -124,7 +158,8 @@ function isBoundaryClauseSimilar(left, right, side = 'start') {
     return computeBigramJaccard(sampleA, sampleB) >= BOUNDARY_JACCARD_THRESHOLD;
 }
 
-function extractNarrationMotifCandidates(prose = '') {
+function extractNarrationMotifCandidates(prose = '', minMotifLen = MIN_MOTIF_CLAUSE_LEN) {
+    const minLen = Math.max(MIN_MOTIF_CLAUSE_LEN, Math.min(MAX_MOTIF_CLAUSE_LEN, Number(minMotifLen) || MIN_MOTIF_CLAUSE_LEN));
     const narration = stripDialogueRanges(prose);
     const pieces = narration
         .split(SUB_CLAUSE_SPLIT_REGEX)
@@ -134,15 +169,16 @@ function extractNarrationMotifCandidates(prose = '') {
 
     for (const piece of pieces) {
         const cjkOnly = piece.replace(/[^\u4e00-\u9fff]/gu, '');
-        if (cjkOnly.length < MIN_MOTIF_CLAUSE_LEN) continue;
+        if (cjkOnly.length < minLen) continue;
         if (cjkOnly.length <= MAX_MOTIF_CLAUSE_LEN && piece.length <= MAX_MOTIF_CLAUSE_LEN + 2) {
             candidates.add(cjkOnly);
         }
         // Extract contiguous CJK phrases up to MAX_MOTIF_CLAUSE_LEN so 9~14 char repeated phrases stay intact instead of splitting into shifted 8-char fragments.
         if (cjkOnly.length > MAX_MOTIF_CLAUSE_LEN) {
+            const subMin = Math.max(5, minLen);
             const cjkRuns = piece.match(/[\u4e00-\u9fff]{5,}/gu) || [];
             for (const run of cjkRuns) {
-                for (let len = Math.min(MAX_MOTIF_CLAUSE_LEN, run.length); len >= 5; len -= 1) {
+                for (let len = Math.min(MAX_MOTIF_CLAUSE_LEN, run.length); len >= subMin; len -= 1) {
                     for (let i = 0; i <= run.length - len; i++) {
                         candidates.add(run.slice(i, i + len));
                     }
@@ -179,12 +215,16 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
     const targetProse = extractEditableProse(getRecordText(targetMsg), settings, options);
     if (!targetProse.trim()) return empty;
 
+    const cfg = resolveCrossFloorConfig(settings);
     const windowSize = Number.isInteger(options.windowSize) && options.windowSize > 0
         ? options.windowSize
-        : DEFAULT_CROSS_FLOOR_WINDOW;
+        : cfg.windowSize;
     const maxMotifs = Number.isInteger(options.maxMotifs) && options.maxMotifs > 0
         ? options.maxMotifs
-        : 6;
+        : cfg.maxMotifs;
+    const minMotifLen = Number.isInteger(options.minMotifLen) && options.minMotifLen >= 4
+        ? options.minMotifLen
+        : cfg.minMotifLen;
     const ignored = options.ignoredFingerprints instanceof Set
         ? options.ignoredFingerprints
         : new Set(Array.isArray(options.ignoredFingerprints) ? options.ignoredFingerprints : []);
@@ -210,7 +250,7 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
     const curClosing = extractBoundaryClause(targetProse, 'end');
     const boundaryCoveredNorms = [];
 
-    if (curOpening) {
+    if (cfg.detectOpening && curOpening) {
         const matchedFloors = recentFloors
             .filter((floor) => isBoundaryClauseSimilar(curOpening, floor.opening, 'start'))
             .map((floor) => floor.floorIndex);
@@ -232,7 +272,7 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
         }
     }
 
-    if (curClosing && (!curOpening || curClosing.norm !== curOpening.norm)) {
+    if (cfg.detectClosing && curClosing && (!curOpening || curClosing.norm !== curOpening.norm)) {
         const matchedFloors = recentFloors
             .filter((floor) => isBoundaryClauseSimilar(curClosing, floor.closing, 'end'))
             .map((floor) => floor.floorIndex);
@@ -255,48 +295,50 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
     }
 
     // Recurring narration motif detection across recent floors
-    const targetCandidates = [...extractNarrationMotifCandidates(targetProse)];
-    const matchedMotifs = [];
-    for (const phrase of targetCandidates) {
-        if (boundaryCoveredNorms.some((norm) => norm.includes(phrase))) continue;
-        const floorIndices = [];
-        for (const floor of recentFloors) {
-            if (floor.narration.includes(phrase)) {
-                floorIndices.push(floor.floorIndex);
+    if (cfg.detectMotifs) {
+        const targetCandidates = [...extractNarrationMotifCandidates(targetProse, minMotifLen)];
+        const matchedMotifs = [];
+        for (const phrase of targetCandidates) {
+            if (boundaryCoveredNorms.some((norm) => norm.includes(phrase))) continue;
+            const floorIndices = [];
+            for (const floor of recentFloors) {
+                if (floor.narration.includes(phrase)) {
+                    floorIndices.push(floor.floorIndex);
+                }
+            }
+            // 4-char motifs require >= 2 previous floors to avoid coincidental common idioms;
+            // >= 5-char motifs trigger on >= 1 previous floor.
+            const requiredPrevFloors = phrase.length >= 5 ? 1 : 2;
+            if (floorIndices.length >= requiredPrevFloors) {
+                matchedMotifs.push({ phrase, floorIndices });
             }
         }
-        // 4-char motifs require >= 2 previous floors to avoid coincidental common idioms;
-        // >= 5-char motifs trigger on >= 1 previous floor.
-        const requiredPrevFloors = phrase.length >= 5 ? 1 : 2;
-        if (floorIndices.length >= requiredPrevFloors) {
-            matchedMotifs.push({ phrase, floorIndices });
-        }
-    }
 
-    // Prefer longer motifs first and suppress substrings or heavily-overlapping shifted n-grams of already-selected motifs.
-    matchedMotifs.sort((a, b) => b.phrase.length - a.phrase.length || b.floorIndices.length - a.floorIndices.length);
-    const chosenMotifs = [];
-    for (const candidate of matchedMotifs) {
-        if (chosenMotifs.length >= maxMotifs) break;
-        const overlapsPicked = chosenMotifs.some((picked) => (
-            picked.phrase.includes(candidate.phrase)
-            || candidate.phrase.includes(picked.phrase)
-            || computeBigramJaccard(picked.phrase, candidate.phrase) >= 0.45
-        ));
-        if (overlapsPicked) continue;
-        const fingerprint = `cross:motif:${fnv1a32(candidate.phrase).toString(16)}`;
-        if (ignored.has(fingerprint)) continue;
-        chosenMotifs.push(candidate);
-        items.push({
-            kind: 'motif-repeat',
-            label: '跨层高频套路',
-            fingerprint,
-            matchedText: candidate.phrase,
-            rawPhrase: candidate.phrase,
-            sourceFloorIndex: candidate.floorIndices[0],
-            sourceFloorIndices: candidate.floorIndices,
-            snippet: `近 ${windowSize} 层助手回复重复出现（见 #${candidate.floorIndices[0]} 楼）：【${candidate.phrase}】`,
-        });
+        // Prefer longer motifs first and suppress substrings or heavily-overlapping shifted n-grams of already-selected motifs.
+        matchedMotifs.sort((a, b) => b.phrase.length - a.phrase.length || b.floorIndices.length - a.floorIndices.length);
+        const chosenMotifs = [];
+        for (const candidate of matchedMotifs) {
+            if (chosenMotifs.length >= maxMotifs) break;
+            const overlapsPicked = chosenMotifs.some((picked) => (
+                picked.phrase.includes(candidate.phrase)
+                || candidate.phrase.includes(picked.phrase)
+                || computeBigramJaccard(picked.phrase, candidate.phrase) >= 0.45
+            ));
+            if (overlapsPicked) continue;
+            const fingerprint = `cross:motif:${fnv1a32(candidate.phrase).toString(16)}`;
+            if (ignored.has(fingerprint)) continue;
+            chosenMotifs.push(candidate);
+            items.push({
+                kind: 'motif-repeat',
+                label: '跨层高频套路',
+                fingerprint,
+                matchedText: candidate.phrase,
+                rawPhrase: candidate.phrase,
+                sourceFloorIndex: candidate.floorIndices[0],
+                sourceFloorIndices: candidate.floorIndices,
+                snippet: `近 ${windowSize} 层助手回复重复出现（见 #${candidate.floorIndices[0]} 楼）：【${candidate.phrase}】`,
+            });
+        }
     }
 
     const openingRepeats = items.filter((item) => item.kind === 'opening-repeat').length;
@@ -360,7 +402,8 @@ export function maskCrossFloorRepeatsForPrompt(messages = [], settings = {}, opt
     if (!Array.isArray(messages) || messages.length < 2) {
         return { modifiedCount: 0, maskedClausesCount: 0 };
     }
-    if (settings?.crossFloorRadarEnabled === false) {
+    const cfg = resolveCrossFloorConfig(settings);
+    if (settings?.crossFloorRadarEnabled === false || !cfg.promptMaskEnabled) {
         return { modifiedCount: 0, maskedClausesCount: 0 };
     }
 
@@ -377,15 +420,15 @@ export function maskCrossFloorRepeatsForPrompt(messages = [], settings = {}, opt
 
     const windowSize = Number.isInteger(options.windowSize) && options.windowSize > 0
         ? options.windowSize
-        : DEFAULT_CROSS_FLOOR_WINDOW;
+        : cfg.windowSize;
     const recent = assistantEntries.slice(-Math.min(assistantEntries.length, windowSize + 2));
 
     const analyzed = recent.map((item) => {
         const prose = extractEditableProse(item.entry.content, settings, options);
         return {
             ...item,
-            opening: extractBoundaryClause(prose, 'start'),
-            closing: extractBoundaryClause(prose, 'end'),
+            opening: cfg.detectOpening ? extractBoundaryClause(prose, 'start') : null,
+            closing: cfg.detectClosing ? extractBoundaryClause(prose, 'end') : null,
         };
     });
 
@@ -398,7 +441,7 @@ export function maskCrossFloorRepeatsForPrompt(messages = [], settings = {}, opt
         let nextContent = current.entry.content;
         let floorChanged = false;
 
-        if (current.opening) {
+        if (cfg.detectOpening && current.opening) {
             const duplicatedLater = analyzed
                 .slice(i + 1)
                 .some((later) => isBoundaryClauseSimilar(current.opening, later.opening, 'start'));
@@ -412,7 +455,7 @@ export function maskCrossFloorRepeatsForPrompt(messages = [], settings = {}, opt
             }
         }
 
-        if (current.closing && (!current.opening || current.closing.norm !== current.opening.norm)) {
+        if (cfg.detectClosing && current.closing && (!current.opening || current.closing.norm !== current.opening.norm)) {
             const duplicatedLater = analyzed
                 .slice(i + 1)
                 .some((later) => isBoundaryClauseSimilar(current.closing, later.closing, 'end'));
