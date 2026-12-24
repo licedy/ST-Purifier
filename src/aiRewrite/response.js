@@ -113,6 +113,40 @@ function countLiteralOccurrences(text, needle) {
     return count;
 }
 
+function unwrapPossibleJsonFullPassage(text) {
+    const trimmed = String(text ?? '').trim();
+    if (!trimmed) return trimmed;
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('"') && trimmed.endsWith('"'))) {
+        try {
+            const parsed = JSON.parse(trimmed);
+            if (typeof parsed === 'string') return parsed;
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                for (const key of ['polished', 'text', 'content', 'output', 'result', 'rewrite', 'passage']) {
+                    if (typeof parsed[key] === 'string' && parsed[key].trim()) {
+                        return parsed[key];
+                    }
+                }
+                const stringValues = Object.values(parsed).filter((v) => typeof v === 'string' && v.trim());
+                if (stringValues.length === 1) {
+                    return stringValues[0];
+                }
+            }
+        } catch {
+            // Not valid JSON; keep raw prose text.
+        }
+    }
+    return trimmed;
+}
+
+function unescapeCorruptedLiteralNewlines(body, passagePlan) {
+    if (!body || passagePlan?.originalHasLiteralEscapedNewline === true) return body;
+    if (!/\\r\\n|\\n/u.test(body)) return body;
+    let next = body.replace(/\\r\\n|\\n/gu, '\n');
+    if (/\\t/u.test(next)) next = next.replace(/\\t/gu, '\t');
+    if (/\\"/u.test(next)) next = next.replace(/\\"/gu, '"');
+    return next;
+}
+
 /**
  * Extracts and validates a full-passage AI polish response, verifying that every
  * `[[BLAI_KEEP_k]]` protected placeholder is preserved verbatim and that prose length
@@ -130,6 +164,10 @@ export function parseAndRestoreFullPassageResponse(rawText, passagePlan) {
         throw new AiRewriteResponseFormatError('全篇润色返回内容为空');
     }
 
+    if (!/<polished>[\s\S]*?<\/polished>/iu.test(body)) {
+        body = unwrapPossibleJsonFullPassage(body);
+    }
+
     const polishedMatch = body.match(/<polished>([\s\S]*?)<\/polished>/iu);
     if (polishedMatch) {
         body = polishedMatch[1].replace(/^\r?\n/u, '').replace(/\r?\n$/u, '');
@@ -139,6 +177,10 @@ export function parseAndRestoreFullPassageResponse(rawText, passagePlan) {
             body = fenceMatch[1];
         }
     }
+
+    body = unwrapPossibleJsonFullPassage(body);
+    body = unescapeCorruptedLiteralNewlines(body, passagePlan);
+    body = body.replace(/^\r?\n/u, '').replace(/\r?\n$/u, '');
 
     // Strip any stray <issue ...> / </issue> tags left behind by the model
     body = body.replace(/<\/?issue(?:\s+[^>]*)?>/giu, '');

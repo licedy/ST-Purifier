@@ -678,6 +678,7 @@ export function renderTags() {
             const remark = String(sub.remark || '').trim();
             const sourcePreview = getRuleSourcePreviewText(sub);
             const primaryTitle = remark ? safeHtml(remark) : sourcePreview;
+            const hasDistinctSource = Boolean(remark) && sourcePreview && sourcePreview !== primaryTitle;
             const metaLine = getWorkbenchSubruleMetaParts(sub).join(' · ');
             const outcomeText = formatWorkbenchOutcomeText(sub);
             const subEnabled = sub.enabled !== false;
@@ -689,6 +690,10 @@ export function renderTags() {
             const channelControlHtml = gov.isSmartAi
                 ? `<span class="blai-wb-channel-btn is-smart-ai" title="${gov.aiScope === 'full_passage' ? '仅在副 API 全篇润色模式生效，关闭自动改写时仅入智能监控' : '智能改写：开启自动改写时副 API 自动重写，关闭时零开销归入智能监控'}">${gov.aiScope === 'full_passage' ? '仅全篇' : '智能监控/AI'}</span>`
                 : `<button type="button" class="blai-wb-channel-btn ${channelCycle.className}" data-rule-index="${i}" data-subrule-index="${subIdx}" data-next-channel="${channelCycle.next}" title="${channelCycle.title}">${channelCycle.label}</button>`;
+
+            const sourceSpanHtml = hasDistinctSource
+                ? `<span class="blai-wb-expr-src ${isCodeLike ? 'is-mono' : ''}">${sourcePreview}</span>`
+                : '';
 
             return `
                 <div class="blai-wb-row-wrap ${subEnabled ? '' : 'blai-is-disabled'}">
@@ -703,12 +708,15 @@ export function renderTags() {
                                 <span class="blai-wb-row-title">${primaryTitle}</span>
                                 <span class="blai-wb-row-meta">${metaLine}</span>
                             </span>
-                            <span class="blai-wb-row-flow">
-                                <span class="blai-wb-expr-src ${isCodeLike ? 'is-mono' : ''}">${sourcePreview}</span>
+                            <span class="blai-wb-row-flow ${hasDistinctSource ? '' : 'is-single-line'}">
+                                ${sourceSpanHtml}
                                 <span class="blai-wb-expr-dst">${outcomeText}</span>
                             </span>
                         </button>
-                        ${channelControlHtml}
+                        <div class="blai-wb-row-side">
+                            <span class="blai-wb-row-meta-side" title="${safeHtml(metaLine)}">${metaLine}</span>
+                            ${channelControlHtml}
+                        </div>
                         <button type="button" class="blai-wb-row-del" data-rule-index="${i}" data-subrule-index="${subIdx}" title="删除此条规则" aria-label="删除此条规则"><i class="fas fa-trash-can" aria-hidden="true"></i></button>
                     </div>
                     ${clauseBarHtml}

@@ -13,9 +13,10 @@ export function getAiRewriteTransport() {
 
 export function buildAiRewriteGenerateRawConfig(prompt, aiSettings = {}, generationId = '') {
     const sampling = normalizeAiSamplingSettings(aiSettings);
-    const customIncludeBody = {
-        response_format: { type: 'json_object' },
-    };
+    const isFullPassage = aiSettings?.rewriteStyleMode === 'full_passage';
+    const customIncludeBody = isFullPassage
+        ? {}
+        : { response_format: { type: 'json_object' } };
     const customApi = {
         apiurl: String(aiSettings.baseUrl || '').trim(),
         key: String(aiSettings.apiKey || ''),
@@ -96,6 +97,7 @@ export async function requestAiRewrite(prompt, aiSettings, signal, task = null) 
         ? `veridis-ai-rewrite-${task.generationId}-${requestStartedAt}`
         : `veridis-ai-rewrite-manual-${Number.isInteger(task?.index) ? task.index : 'message'}-${requestStartedAt}`;
     const requestConfig = buildAiRewriteGenerateRawConfig(prompt, aiSettings, helperGenerationId);
+    const isFullPassage = aiSettings?.rewriteStyleMode === 'full_passage';
     const sampling = normalizeAiSamplingSettings(aiSettings);
     const startedAt = requestStartedAt;
     const communicationContext = task ? {
@@ -109,7 +111,7 @@ export async function requestAiRewrite(prompt, aiSettings, signal, task = null) 
         helperGenerationId,
         model: aiSettings.model,
         apiSource: 'custom',
-        responseFormat: 'json_object',
+        responseFormat: isFullPassage ? 'text' : 'json_object',
         sampling: {
             temperature: sampling.temperature,
             topP: sampling.topP,

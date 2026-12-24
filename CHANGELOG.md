@@ -4,6 +4,19 @@
 
 ---
 
+## [1.4.3] - 2026-12-24
+
+### 修复全篇润色字面 `\n\n` 乱码与桌面/手机（360px）自动识别双布局全面重制
+* **修复全篇润色输出字面 `\n\n` 与乱码问题（`src/aiRewrite/generation.js`、`src/aiRewrite/planning.js`、`src/aiRewrite/response.js`、`src/settings/defaults.js`）**：
+  * `buildAiRewriteGenerateRawConfig` 在 `full_passage` 全篇润色模式下不再强制注入 `response_format: { type: 'json_object' }`（仅精准局部改写保留 JSON 模式），根除副模型被迫把整篇正文编码成 JSON 转义字符串输出 `\n\n` / `\n <!` 的问题。
+  * 在 `parseAndRestoreFullPassageResponse` 新增 JSON 包装自动解包与异常字面换行（`\n` / `\r\n` / `\t` / `\"`）安全还原兜底（若原文自身含字面 `\n` 则保持不动，且严格保持 `[[BLAI_KEEP_k]]` 占位符不变），并在默认全篇提示词中明确禁止输出 JSON 或字面转义换行。
+* **桌面端 + 360px 手机端自动识别双布局与全页排版重制（`styles/responsive.css`、`style.css`、`styles/diff.css`、`src/ui/shell.js`、`src/rules/view.js`）**：
+  * 新增自动视口监听（`<= 680px` 自动切换 `data-blai-layout="mobile"`，`> 680px` 保持 `desktop`）：**手机端彻底隐藏全部滚动条**，**桌面端保留清晰可辨的细滚动条**与居中窗口/左侧导航栏。
+  * **规则列表手机排版重构**：将算子分类标签（如 `句壳拆解 · 正则`、`词池平替`、`直删瘦身 · 组合`）从拥挤的左侧标题行移至右侧控制按钮（`显示+提示词` / `智能监控/AI`）正上方对齐，彻底解决左侧标题被挤碎与右侧留白失衡的问题；同时消除无备注规则连续重复显示两遍原词的冗余行。
+  * **透视弹窗与全站 360px 空间利用率提升**：修复 `#blai-diff-ai-full-passage` 在手机端未隐藏文字导致按钮重叠的问题并区分局部/全篇图标色；手机端隐藏装饰性副标题与冗长说明、消除双层左右留白与底部 84px 空白区、将首页 6 项全局治理闸门改为紧凑 2 列、修复副 API 页右侧 35% 空白死区、筛选标签与快捷预设改为单行流畅横滑。
+
+---
+
 ## [1.4.2] - 2026-12-24
 
 ### 修复全篇润色任务快照、拆分楼层「局部改写 / 全篇润色」双按钮与重构规则编辑动线

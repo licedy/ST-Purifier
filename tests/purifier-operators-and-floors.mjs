@@ -21,10 +21,12 @@ import { applyGovernanceToSubRule, expandWeightedReplacements, inferSubRuleOpera
 import { describePresetContentChanges } from '../src/presets/application.js';
 import { buildPresetEntry } from '../src/presets/model.js';
 import { collectAiMatches, collectCrossFloorAiMatches } from '../src/aiRewrite/matching.js';
+import { buildAiRewriteGenerateRawConfig } from '../src/aiRewrite/generation.js';
 import { buildFullPassagePromptPlan } from '../src/aiRewrite/planning.js';
 import { parseAndRestoreFullPassageResponse } from '../src/aiRewrite/response.js';
 import { getFloorAiRewriteStatus, setFloorAiRewriteStatus, clearFloorAiRewriteStatuses } from '../src/aiRewrite/state.js';
 import { snapshotAiRewriteTaskSettings, isSameAiRewriteTask } from '../src/aiRewrite/task.js';
+import { detectViewportLayout } from '../src/ui/shell.js';
 import { computeFloorDiagnosticSummary } from '../src/governance/floorBadge.js';
 import { resolveCrossFloorConfig, scanCrossFloorRepeats, maskCrossFloorRepeatsForPrompt } from '../src/governance/crossFloorRadar.js';
 import { resolveAiGuardConfig, validateAndGuardAiReplacements } from '../src/governance/aiGuard.js';
@@ -880,5 +882,50 @@ test('v1.4.0: Global governance parameters (Cross-Floor & AI Oil Guard) and 4-st
         false,
     );
 });
+
+test('v1.4.3: Full-passage disables json_object response_format, repairs literal \\n\\n/JSON outputs safely, and detects desktop/mobile dual layout', () => {
+    // 1. buildAiRewriteGenerateRawConfig omits response_format for full_passage and keeps json_object for targeted
+    const fullCfg = buildAiRewriteGenerateRawConfig('润色正文', { rewriteStyleMode: 'full_passage' }, 'gen-full');
+    assert.equal('response_format' in fullCfg.custom_api.custom_include_body, false);
+
+    const targetedCfg = buildAiRewriteGenerateRawConfig('局部改写', { rewriteStyleMode: 'targeted' }, 'gen-target');
+    assert.deepEqual(targetedCfg.custom_api.custom_include_body.response_format, { type: 'json_object' });
+
+    // 2. Full-passage response unescapes corrupted literal \n\n and unwraps JSON wrapper while keeping frozen placeholders intact
+    const raw = '<context>第一段开头，他微微一震。\n\n<status>HP:100</status>\n\n第二段继续往前走。</context>';
+    const { plan } = buildFullPassagePromptPlan(raw, [], baseScopeSettings, {
+        rewriteStyleMode: 'full_passage',
+        fullPassagePromptTemplate: '{{annotatedPassage}}',
+    });
+    assert.equal(plan.originalHasLiteralEscapedNewline, false);
+
+    const corruptedLiteral = '<polished>第一段开头，他胸口一紧。\\n\\n[[BLAI_KEEP_0]]\\n\\n第二段稳步向前走去。</polished>';
+    const repaired = parseAndRestoreFullPassageResponse(corruptedLiteral, plan);
+    assert.ok(!repaired.includes('\\n'), 'literal \\n escapes must be converted to real newlines');
+    assert.ok(repaired.includes('\n\n<status>HP:100</status>\n\n'), 'real paragraph breaks and protected block must be restored');
+
+    const jsonWrapped = JSON.stringify({
+        polished: '第一段开头，他眉峰微动。\n\n[[BLAI_KEEP_0]]\n\n第二段沿着长廊前行。',
+    });
+    const unwrapped = parseAndRestoreFullPassageResponse(jsonWrapped, plan);
+    assert.equal(unwrapped, '<context>第一段开头，他眉峰微动。\n\n<status>HP:100</status>\n\n第二段沿着长廊前行。</context>');
+
+    // 3. When original text legitimately contained literal \n, keep it intact
+    const rawWithLiteral = '<context>日志格式：第一行\\n第二行，他微微一震。</context>';
+    const { plan: literalPlan } = buildFullPassagePromptPlan(rawWithLiteral, [], baseScopeSettings, {
+        rewriteStyleMode: 'full_passage',
+        fullPassagePromptTemplate: '{{annotatedPassage}}',
+    });
+    assert.equal(literalPlan.originalHasLiteralEscapedNewline, true);
+    const preserved = parseAndRestoreFullPassageResponse('<polished>日志格式：第一行\\n第二行，他抬起头。</polished>', literalPlan);
+    assert.ok(preserved.includes('\\n'), 'legitimate literal \\n from original text must not be corrupted');
+
+    // 4. Dual-layout breakpoint auto-detection (360px / 680px -> mobile, 681px / 1280px -> desktop)
+    assert.equal(detectViewportLayout({ innerWidth: 360 }), 'mobile');
+    assert.equal(detectViewportLayout({ innerWidth: 680 }), 'mobile');
+    assert.equal(detectViewportLayout({ innerWidth: 681 }), 'desktop');
+    assert.equal(detectViewportLayout({ innerWidth: 1280 }), 'desktop');
+});
+
 
 

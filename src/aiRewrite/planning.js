@@ -355,6 +355,7 @@ export function buildFullPassagePromptPlan(originalText, matches = [], settings 
         ? `\n\n【保护占位符校验】以下占位符必须全部原样保留且不得重复或删改：${placeholders.map((p) => p.token).join('、')}。`
         : '';
 
+    const originalEditableRaw = source.slice(targetStart, targetEnd);
     const prompt = `${rendered}${placeholderGuard}`;
     const plan = {
         prefix,
@@ -362,6 +363,7 @@ export function buildFullPassagePromptPlan(originalText, matches = [], settings 
         targetStart,
         targetEnd,
         originalEditableLength,
+        originalHasLiteralEscapedNewline: /\\r\\n|\\n/u.test(originalEditableRaw),
         placeholders,
         issueCount: issueMeta.length,
         ruleCount: ruleIdByInstruction.size,

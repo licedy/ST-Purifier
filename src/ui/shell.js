@@ -6,6 +6,65 @@ import { markPresetsUiDirty } from '../presets/state.js';
 import { markRulesUiDirty } from '../rules/state.js';
 import { logger } from '../log.js';
 
+export const MOBILE_LAYOUT_BREAKPOINT = 680;
+
+const VIEWPORT_LAYOUT_SURFACES = [
+    '#blai-purifier-popup',
+    '.blai-modal-shell',
+    '#blai-diff-modal',
+    '#blai-rule-transfer-modal',
+    '#blai-loading-overlay',
+    '#blai-deep-clean-workspace',
+    '#blai-feedback-workspace',
+].join(', ');
+
+let viewportWatcherBound = false;
+
+export function detectViewportLayout(win = globalThis) {
+    const width = Number(win?.innerWidth ?? win?.document?.documentElement?.clientWidth ?? 1024);
+    if (!Number.isFinite(width) || width <= 0) return 'desktop';
+    return width <= MOBILE_LAYOUT_BREAKPOINT ? 'mobile' : 'desktop';
+}
+
+export function syncViewportLayoutMode(win = globalThis) {
+    const layout = detectViewportLayout(win);
+    try {
+        const doc = win?.document;
+        if (doc?.documentElement) {
+            doc.documentElement.setAttribute('data-blai-layout', layout);
+        }
+        if (typeof $ === 'function') {
+            $(VIEWPORT_LAYOUT_SURFACES).attr('data-blai-layout', layout);
+        }
+    } catch {
+        // Ignore non-DOM test contexts.
+    }
+    return layout;
+}
+
+function bindViewportLayoutWatcher() {
+    if (viewportWatcherBound || typeof window === 'undefined') return;
+    viewportWatcherBound = true;
+    let rafId = 0;
+    const scheduleSync = () => {
+        if (rafId) return;
+        rafId = window.requestAnimationFrame(() => {
+            rafId = 0;
+            syncViewportLayoutMode(window);
+        });
+    };
+    window.addEventListener('resize', scheduleSync, { passive: true });
+    window.addEventListener('orientationchange', scheduleSync, { passive: true });
+    if (typeof window.matchMedia === 'function') {
+        const mql = window.matchMedia(`(max-width: ${MOBILE_LAYOUT_BREAKPOINT}px)`);
+        if (typeof mql.addEventListener === 'function') {
+            mql.addEventListener('change', scheduleSync);
+        } else if (typeof mql.addListener === 'function') {
+            mql.addListener(scheduleSync);
+        }
+    }
+}
+
 function applyTauriMobileSurface(selector, surface) {
     $(selector).attr('data-tt-mobile-surface', surface);
 }
@@ -15,6 +74,8 @@ export function annotateTauriMobileSurfaces() {
     applyTauriMobileSurface('.blai-modal-shell, #blai-rule-transfer-modal, #blai-diff-modal, #blai-loading-overlay', 'backdrop');
     applyTauriMobileSurface('.blai-modal-card:not(.blai-tour-card), .blai-transfer-content, .blai-diff-modal-card, .blai-loading-panel, .blai-scope-tag-editor-card', 'fullscreen-window');
     applyTauriMobileSurface('.blai-toast', 'free-window');
+    syncViewportLayoutMode();
+    bindViewportLayoutWatcher();
 }
 
 export function isLegacyPurifierDetected() {

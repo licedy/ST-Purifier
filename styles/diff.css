@@ -501,7 +501,7 @@
     border-radius: 10px !important;
 }}
 
-@media screen and (max-width: 600px) {#blai-diff-mode-text, #blai-diff-revert-text, #blai-diff-ai-rewrite span {
+@media screen and (max-width: 600px) {#blai-diff-mode-text, #blai-diff-revert-text, #blai-diff-ai-rewrite span, #blai-diff-ai-full-passage span {
     display: none !important;
 }}
 
