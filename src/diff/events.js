@@ -263,7 +263,8 @@ export function bindDiffEvents() {
 
     const syncDiffAiRewriteButtonState = (msg) => {
         const isReverted = isMessageDiffReverted(msg);
-        $('#blai-diff-ai-rewrite').attr('title', isReverted ? '对当前文本重新执行净化及 AI 改写' : '对当前消息手动执行 AI 改写');
+        $('#blai-diff-ai-rewrite').attr('title', isReverted ? '恢复净化并执行局部改写' : '仅发送命中句段执行精准局部改写');
+        $('#blai-diff-ai-full-passage').attr('title', isReverted ? '恢复净化并执行全篇润色' : '发送整篇正文并高亮问题段执行全篇润色');
     };
 
     const refreshMessageAfterRevertToggle = (index, msg) => {
@@ -311,7 +312,7 @@ export function bindDiffEvents() {
         refreshMessageAfterRevertToggle(index, msg);
     };
 
-    const triggerCurrentDiffAiRewrite = () => {
+    const triggerCurrentDiffAiRewrite = (styleMode = 'targeted') => {
         const index = getCurrentDiffIndex();
         const msg = getDiffMessageByIndex(index);
         if (!Number.isInteger(index) || index < 0 || !msg || typeof msg !== 'object') {
@@ -324,7 +325,8 @@ export function bindDiffEvents() {
         }
 
         closeDiffActionsMenu();
-        requestManualAiRewriteForMessage(index);
+        const overrideMode = styleMode === 'full_passage' ? 'full_passage' : 'targeted';
+        requestManualAiRewriteForMessage(index, { rewriteStyleMode: overrideMode });
     };
 
     const closeDiffModal = () => {
@@ -590,7 +592,8 @@ export function bindDiffEvents() {
     });
 
     $(document).off('click', '#blai-diff-revert-toggle').on('click', '#blai-diff-revert-toggle', () => toggleCurrentDiffRevert());
-    $(document).off('click', '#blai-diff-ai-rewrite').on('click', '#blai-diff-ai-rewrite', () => triggerCurrentDiffAiRewrite());
+    $(document).off('click', '#blai-diff-ai-rewrite').on('click', '#blai-diff-ai-rewrite', () => triggerCurrentDiffAiRewrite('targeted'));
+    $(document).off('click', '#blai-diff-ai-full-passage').on('click', '#blai-diff-ai-full-passage', () => triggerCurrentDiffAiRewrite('full_passage'));
 
     $(document).off('click', '#blai-diff-modal-content del.blai-diff-change, #blai-diff-modal-content ins.blai-diff-change').on('click', '#blai-diff-modal-content del.blai-diff-change, #blai-diff-modal-content ins.blai-diff-change', function(e) {
         if (diffRuntimeState.diffRelatedRuleMode !== true) {

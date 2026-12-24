@@ -1276,8 +1276,22 @@
     margin-bottom: 0 !important;
 }
 
-#blai-subrule-edit-modal #blai-modal-sub-ai-upgrade-wrap {
-    margin-top: 8px !important;
+#blai-subrule-edit-modal .blai-subrule-ai-compat-box {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+    padding: 8px 10px !important;
+    border-radius: 8px !important;
+    border: 1px dashed color-mix(in srgb, var(--accent-color) 32%, var(--border-color)) !important;
+    background: color-mix(in srgb, var(--accent-color) 4%, var(--bg-base)) !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-ai-compat-prompt-slot:empty {
+    display: none !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-ai-compat-prompt-slot .blai-subrule-field {
+    margin: 0 !important;
 }
 
 #blai-subrule-edit-modal .blai-help-tip-btn {
@@ -1377,6 +1391,7 @@
 
 #blai-subrule-edit-modal [hidden],
 #blai-subrule-edit-modal .blai-subrule-inline-opt[hidden],
+#blai-subrule-edit-modal .blai-subrule-ai-compat-box[hidden],
 #blai-subrule-edit-modal .blai-subrule-gov-field[hidden],
 #blai-subrule-edit-modal .blai-subrule-gov-grid[hidden],
 #blai-subrule-edit-modal .blai-subrule-field[hidden],

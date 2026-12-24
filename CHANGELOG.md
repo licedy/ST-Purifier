@@ -4,6 +4,20 @@
 
 ---
 
+## [1.4.2] - 2026-12-24
+
+### 修复全篇润色任务快照、拆分楼层「局部改写 / 全篇润色」双按钮与重构规则编辑动线
+* **修复「全篇润色」未生效问题（`src/aiRewrite/task.js`、`src/aiRewrite/runtime.js`）**：
+  * 补全 `snapshotAiRewriteTaskSettings` 对 `rewriteStyleMode`、`fullPassagePromptTemplate`、`aiGuardConfig`、`aiGuardOilPatterns`、`crossFloorRadarEnabled` 与 `crossFloorConfig` 的快照传递，彻底解决切换「全篇润色」后仍回退走「句子目标」局部改写的问题。
+  * 进度弹窗与完成提示清晰区分「全篇润色中（全篇正文约 N 字 · 标出问题 M 处）」与「局部改写中（句子目标 N 处）」。
+* **楼层与透视栏拆分「局部改写」与「全篇润色」双手动操作（`src/governance/floorBadge.js`、`src/aiRewrite/state.js`、`src/aiRewrite/runtime.js`、`src/diff/events.js`、`src/aiRewrite/settingsEvents.js`、`templates/purifier.html`、`styles/diff.css`）**：
+  * 副 API 页面将选项明确为「默认润色模式（自动触发）」，并保持「全篇润色提示词」常驻可编辑。
+  * 楼层操作栏与透视顶栏同时提供独立的 **`局部改写`** 与 **`全篇润色`** 按钮，随时按需触发且互不修改默认自动配置；楼层状态徽标同步区分 `已局部改写` / `已全篇润色` / `改写中…` / `润色中…` / `改写失败` / `润色失败`。
+* **重构单条规则编辑弹窗动线（`templates/purifier.html`、`src/rules/events.js`、`src/rules/view.js`、`styles/home.css`）**：
+  * 调整为符合直觉的自上而下主干顺序：**匹配方式 → 执行算子 → 备注 → 匹配/替换内容 → 生效位置（必选，移出判定条件） → 判定条件卡片（内含 `兼容 AI 改写` 及勾选后紧贴正下方展开的 `单条改写要求`） → 效果预览**，彻底消除改写要求框与勾选框被待删词组割裂的问题。
+
+---
+
 ## [1.4.1] - 2026-12-24
 
 ### 紧急热修

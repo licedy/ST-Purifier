@@ -915,7 +915,7 @@ export function openSingleRuleModal(index, options = {}) {
     $('#blai-modal-sub-clause-surgery').prop('checked', gov.clauseSurgery);
     $('#blai-modal-sub-protect-words').val(gov.protectWords.join(', '));
     const shouldOpenGovernanceDrawer = Boolean(activeSub) && (
-        (!gov.isSmartAi && gov.channel !== 'both')
+        gov.aiUpgrade === true
         || (gov.isSmartAi && gov.aiScope === 'full_passage')
         || gov.protectWords.length > 0
     );

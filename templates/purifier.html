@@ -245,13 +245,13 @@
                                                 </span>
                                             </label>
                                             <label class="blai-ai-control blai-ai-xml-control">
-                                                <span class="blai-ai-control-label">润色模式</span>
-                                                <select id="blai-ai-rewrite-style-mode" class="blai-select-box" aria-label="润色模式">
+                                                <span class="blai-ai-control-label">默认润色模式（自动触发）</span>
+                                                <select id="blai-ai-rewrite-style-mode" class="blai-select-box" aria-label="默认润色模式">
                                                     <option value="targeted">精准局部改写（默认）</option>
                                                     <option value="full_passage">全篇润色（结合全文判断重写）</option>
                                                 </select>
                                                 <span class="blai-ai-helper-row">
-                                                <small id="blai-ai-rewrite-style-note">精准局部模式只发送命中的句子及前后少量上下文，速度快、不改动未命中段落。</small>
+                                                <small id="blai-ai-rewrite-style-note">自动触发与快捷键默认走「局部改写」；每层楼操作栏仍可随时单独点「局部改写」或「全篇润色」。</small>
                                                 </span>
                                             </label>
                                             <button id="blai-ai-generation-open" type="button" class="blai-ai-generation-open" aria-haspopup="dialog" aria-controls="blai-ai-generation-modal" aria-expanded="false">
@@ -279,18 +279,18 @@
                                         <header class="blai-ai-section-header">
                                             <div>
                                                 <h2 id="blai-ai-prompt-title">全局提示词（精准局部模式）</h2>
-                                                <p>应用于精准局部改写的全局提示，将与单条规则的改写要求合并。全局提示词和参数独立保存，切换规则集时保持不变。</p>
+                                                <p>应用于「局部改写」的全局提示，将与单条规则的改写要求合并。独立保存，切换规则集时保持不变。</p>
                                             </div>
                                             <button id="blai-ai-prompt-expand" type="button" class="blai-ai-icon-button" title="展开编辑全局提示词" aria-label="展开编辑全局提示词"><i class="fas fa-expand" aria-hidden="true"></i></button>
                                         </header>
                                         <textarea id="blai-ai-prompt" class="blai-textarea blai-ai-prompt-input" rows="8" aria-label="全局提示词"></textarea>
                                     </section>
 
-                                    <section id="blai-ai-full-passage-prompt-section" class="blai-ai-section" aria-labelledby="blai-ai-full-passage-prompt-title" hidden>
+                                    <section id="blai-ai-full-passage-prompt-section" class="blai-ai-section" aria-labelledby="blai-ai-full-passage-prompt-title">
                                         <header class="blai-ai-section-header">
                                             <div>
                                                 <h2 id="blai-ai-full-passage-prompt-title">全篇润色提示词</h2>
-                                                <p>切换为「全篇润色」时生效。系统会自动冻结受保护标签与代码块，并用 &lt;issue&gt; 标记出问题句，交由副模型结合全文做判断性润色。</p>
+                                                <p>执行「全篇润色」（自动或楼层手动点击）时生效。自动冻结状态栏与生图块，高亮标注问题段交由副模型整体提质重写。</p>
                                             </div>
                                             <button id="blai-ai-full-passage-prompt-reset" type="button" class="blai-ai-icon-button" title="恢复默认全篇润色提示词" aria-label="恢复默认全篇润色提示词"><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
                                         </header>
@@ -1185,8 +1185,11 @@
                         <button id="blai-diff-revert-toggle" type="button" class="blai-icon-btn blai-diff-header-btn" title="撤回净化并保护原文">
                             <i id="blai-diff-revert-icon" class="fas fa-rotate-left"></i> <span id="blai-diff-revert-text">撤回</span>
                         </button>
-                        <button id="blai-diff-ai-rewrite" type="button" class="blai-icon-btn blai-diff-header-btn" title="对当前消息手动执行 AI 改写">
-                            <i class="fa-solid fa-wand-magic-sparkles"></i> <span>AI 改写</span>
+                        <button id="blai-diff-ai-rewrite" type="button" class="blai-icon-btn blai-diff-header-btn" title="仅发送命中句段执行精准局部改写">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> <span>局部改写</span>
+                        </button>
+                        <button id="blai-diff-ai-full-passage" type="button" class="blai-icon-btn blai-diff-header-btn" title="发送整篇正文并高亮问题段执行全篇润色">
+                            <i class="fa-solid fa-feather-pointed"></i> <span>全篇润色</span>
                         </button>
                         <button id="blai-diff-mode-toggle" type="button" class="blai-icon-btn blai-diff-header-btn" title="切换到全文模式" aria-label="切换到全文模式">
                             <i id="blai-diff-mode-icon" class="fa-solid fa-file-lines"></i> <span id="blai-diff-mode-text">全文模式</span>
@@ -1257,11 +1260,6 @@
 
                 <div class="blai-subrule-modal-body">
                     <div class="blai-subrule-field">
-                        <label class="blai-field-label" for="blai-modal-sub-remark">备注</label>
-                        <input type="text" id="blai-modal-sub-remark" class="blai-input" placeholder="简短名称，方便在规则列表中识别">
-                    </div>
-
-                    <div class="blai-subrule-field">
                         <div class="blai-field-label-row">
                             <label class="blai-field-label" for="blai-modal-sub-operator">执行算子</label>
                             <button type="button" class="blai-help-tip-btn" data-tip-key="operator" aria-label="查看当前算子说明">?</button>
@@ -1278,17 +1276,11 @@
                             <option value="program">程序替换</option>
                             <option value="ai">AI 改写</option>
                         </select>
-                        <div id="blai-modal-sub-ai-upgrade-wrap" class="blai-subrule-inline-opt">
-                            <label class="blai-subrule-gov-check">
-                                <input type="checkbox" id="blai-modal-sub-ai-upgrade">
-                                <span>兼容 AI 改写</span>
-                            </label>
-                            <select id="blai-modal-sub-ai-upgrade-scope" class="blai-input blai-subrule-inline-select" aria-label="AI 改写生效范围" hidden>
-                                <option value="all">全部 AI 模式</option>
-                                <option value="full_passage">仅全篇润色</option>
-                            </select>
-                            <button type="button" class="blai-help-tip-btn" data-tip-key="ai_upgrade" aria-label="查看兼容 AI 改写说明">?</button>
-                        </div>
+                    </div>
+
+                    <div class="blai-subrule-field">
+                        <label class="blai-field-label" for="blai-modal-sub-remark">备注</label>
+                        <input type="text" id="blai-modal-sub-remark" class="blai-input" placeholder="简短名称，方便在规则列表中识别">
                     </div>
 
                     <div id="blai-modal-sub-clause-panel" class="blai-subrule-operator-panel" hidden>
@@ -1359,12 +1351,26 @@
                         <div id="blai-modal-sub-regex-list" class="blai-regex-replacement-list" hidden></div>
                     </div>
 
-                    <div id="blai-modal-sub-ai-prompt-field" class="blai-subrule-field" hidden>
-                        <div class="blai-field-label-row">
-                            <label class="blai-field-label" for="blai-modal-sub-ai-prompt">单条改写要求</label>
-                            <button type="button" class="blai-help-tip-btn" data-tip-key="ai_prompt" aria-label="查看单条改写要求说明">?</button>
+                    <div id="blai-modal-sub-smart-ai-prompt-slot">
+                        <div id="blai-modal-sub-ai-prompt-field" class="blai-subrule-field" hidden>
+                            <div class="blai-field-label-row">
+                                <label class="blai-field-label" for="blai-modal-sub-ai-prompt">单条改写要求</label>
+                                <button type="button" class="blai-help-tip-btn" data-tip-key="ai_prompt" aria-label="查看单条改写要求说明">?</button>
+                            </div>
+                            <textarea id="blai-modal-sub-ai-prompt" class="blai-textarea" rows="2" placeholder="选填，留空即按副 API 全局提示词处理"></textarea>
                         </div>
-                        <textarea id="blai-modal-sub-ai-prompt" class="blai-textarea" rows="2" placeholder="选填，留空即按副 API 全局提示词处理"></textarea>
+                    </div>
+
+                    <div id="blai-modal-sub-channel-field" class="blai-subrule-field">
+                        <div class="blai-field-label-row">
+                            <label class="blai-field-label" for="blai-modal-sub-channel">生效位置</label>
+                            <button type="button" class="blai-help-tip-btn" data-tip-key="channel" aria-label="查看生效位置说明">?</button>
+                        </div>
+                        <select id="blai-modal-sub-channel" class="blai-input">
+                            <option value="both">显示与提示词</option>
+                            <option value="prompt">仅提示词</option>
+                            <option value="display">仅显示</option>
+                        </select>
                     </div>
 
                     <details id="blai-modal-sub-governance" class="blai-subrule-governance">
@@ -1374,17 +1380,6 @@
                         </summary>
                         <div class="blai-subrule-gov-body">
                             <div id="blai-modal-sub-gov-select-grid" class="blai-subrule-gov-grid">
-                                <div id="blai-modal-sub-channel-field" class="blai-subrule-gov-field">
-                                    <div class="blai-field-label-row">
-                                        <label class="blai-field-label" for="blai-modal-sub-channel">生效位置</label>
-                                        <button type="button" class="blai-help-tip-btn" data-tip-key="channel" aria-label="查看生效位置说明">?</button>
-                                    </div>
-                                    <select id="blai-modal-sub-channel" class="blai-input">
-                                        <option value="both">显示与提示词</option>
-                                        <option value="prompt">仅提示词</option>
-                                        <option value="display">仅显示</option>
-                                    </select>
-                                </div>
                                 <div id="blai-modal-sub-pick-strategy-field" class="blai-subrule-gov-field">
                                     <div class="blai-field-label-row">
                                         <label class="blai-field-label" for="blai-modal-sub-pick-strategy">抽取策略</label>
@@ -1418,6 +1413,20 @@
                                     </label>
                                     <button type="button" class="blai-help-tip-btn" data-tip-key="stitch_punct" aria-label="查看清理残余标点说明">?</button>
                                 </div>
+                            </div>
+                            <div id="blai-modal-sub-ai-upgrade-wrap" class="blai-subrule-ai-compat-box">
+                                <div class="blai-subrule-inline-opt">
+                                    <label class="blai-subrule-gov-check">
+                                        <input type="checkbox" id="blai-modal-sub-ai-upgrade">
+                                        <span>兼容 AI 改写</span>
+                                    </label>
+                                    <select id="blai-modal-sub-ai-upgrade-scope" class="blai-input blai-subrule-inline-select" aria-label="AI 改写生效范围" hidden>
+                                        <option value="all">全部 AI 模式</option>
+                                        <option value="full_passage">仅全篇润色</option>
+                                    </select>
+                                    <button type="button" class="blai-help-tip-btn" data-tip-key="ai_upgrade" aria-label="查看兼容 AI 改写说明">?</button>
+                                </div>
+                                <div id="blai-modal-sub-ai-upgrade-prompt-slot" class="blai-subrule-ai-compat-prompt-slot"></div>
                             </div>
                             <div class="blai-subrule-gov-field">
                                 <div class="blai-field-label-row">

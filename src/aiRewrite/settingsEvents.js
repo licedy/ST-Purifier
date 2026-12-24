@@ -280,9 +280,9 @@ export function bindAiSettingsEvents() {
         const styleMode = aiSettings.rewriteStyleMode === 'full_passage' ? 'full_passage' : 'targeted';
         $('#blai-ai-rewrite-style-mode').val(styleMode);
         $('#blai-ai-rewrite-style-note').text(styleMode === 'full_passage'
-            ? '全篇润色：将整段正文发送给副 API（状态栏、生图块等自动替换为占位符严格保护），并用标签高亮所有命中病灶，让模型结合全文做判断性大改。'
-            : '精准局部改写：仅发送含命中词句的局部目标，副模型只改指定句子、不触碰其余正文。');
-        $('#blai-ai-full-passage-prompt-section').prop('hidden', styleMode !== 'full_passage');
+            ? '自动触发与快捷键默认走「全篇润色」；每层楼操作栏仍可随时单独点「局部改写」或「全篇润色」。'
+            : '自动触发与快捷键默认走「局部改写」；每层楼操作栏仍可随时单独点「局部改写」或「全篇润色」。');
+        $('#blai-ai-full-passage-prompt-section').prop('hidden', false);
         setValueIfNotFocused('#blai-ai-full-passage-prompt', aiSettings.fullPassagePromptTemplate || defaultAiRewriteSettings.fullPassagePromptTemplate);
         $('#blai-ai-enabled-status').text(aiSettings.enabled === true ? 'AI 启用中' : 'AI 关闭中');
         if (aiSettings.enabled !== true) setAiApiCheckState('disabled', 'AI 改写未启用，开启后再拉取模型列表。');

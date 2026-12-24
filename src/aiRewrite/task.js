@@ -57,6 +57,10 @@ export function snapshotAiRewriteTaskSettings(settings, aiSettings) {
         zhVariantCompatEnabled: settings?.zhVariantCompatEnabled === true,
         zhVariantCompatOptions: getZhVariantCompatOptions(settings),
         aiRewriteGuardEnabled: settings?.aiRewriteGuardEnabled !== false,
+        ...(settings?.aiGuardConfig ? { aiGuardConfig: { ...settings.aiGuardConfig } } : {}),
+        ...(Array.isArray(settings?.aiGuardOilPatterns) ? { aiGuardOilPatterns: [...settings.aiGuardOilPatterns] } : {}),
+        crossFloorRadarEnabled: settings?.crossFloorRadarEnabled !== false,
+        ...(settings?.crossFloorConfig ? { crossFloorConfig: { ...settings.crossFloorConfig } } : {}),
         punctuationGovernanceEnabled: settings?.punctuationGovernanceEnabled === true,
         cjkPunctuationNormalizeEnabled: settings?.cjkPunctuationNormalizeEnabled === true,
         ...(settings?.punctuationGovernance ? { punctuationGovernance: { ...settings.punctuationGovernance } } : {}),
@@ -91,6 +95,8 @@ export function snapshotAiRewriteTaskSettings(settings, aiSettings) {
             targetScopeTags: enabledTargetTags.map((tag) => ({ ...tag })),
             protectXmlComments: aiSettings?.protectXmlComments,
             promptTemplate: aiSettings?.promptTemplate,
+            rewriteStyleMode: aiSettings?.rewriteStyleMode === 'full_passage' ? 'full_passage' : 'targeted',
+            fullPassagePromptTemplate: aiSettings?.fullPassagePromptTemplate,
         },
     };
 }
@@ -207,7 +213,8 @@ export function isSameAiRewriteTask(left, right) {
             && String(left.generationId || '') === String(right.generationId || '');
     }
     return left.messageRef === right.messageRef
-        && String(left.branchKey || '') === String(right.branchKey || '');
+        && String(left.branchKey || '') === String(right.branchKey || '')
+        && String(left.rewriteStyleMode || 'targeted') === String(right.rewriteStyleMode || 'targeted');
 }
 
 export function validateAiRewriteFinalization(payload) {

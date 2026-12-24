@@ -673,6 +673,11 @@
     font-weight: 600 !important;
 }
 
+.blai-floor-ai-polish.is-full {
+    border-color: color-mix(in srgb, #9333ea 42%, transparent) !important;
+    color: #7e22ce !important;
+}
+
 .blai-floor-ai-polish.is-running {
     border-color: color-mix(in srgb, var(--accent-color, #2563eb) 45%, transparent) !important;
     background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent) !important;

@@ -454,7 +454,14 @@ function syncSubruleAiPromptVisibility(rawOperator) {
     $('#blai-modal-sub-ai-upgrade-scope').prop('hidden', !aiUpgradeChecked);
     $('#blai-modal-sub-full-passage-only-wrap').prop('hidden', operator !== 'ai_rewrite');
     const showAiPrompt = operator === 'ai_rewrite' || aiUpgradeChecked;
-    $('#blai-modal-sub-ai-prompt-field').prop('hidden', !showAiPrompt);
+    const $promptField = $('#blai-modal-sub-ai-prompt-field');
+    const $targetSlot = operator === 'ai_rewrite'
+        ? $('#blai-modal-sub-smart-ai-prompt-slot')
+        : $('#blai-modal-sub-ai-upgrade-prompt-slot');
+    if ($promptField.length && $targetSlot.length && $promptField.parent()[0] !== $targetSlot[0]) {
+        $targetSlot.append($promptField);
+    }
+    $promptField.prop('hidden', !showAiPrompt);
     $('#blai-modal-sub-ai-prompt').prop('disabled', !showAiPrompt);
 }
 
@@ -611,7 +618,7 @@ function applySubruleOperatorUI(rawOperator) {
     const showPickStrategy = operator === 'hash_pool';
     $('#blai-modal-sub-channel-field').prop('hidden', !showChannel);
     $('#blai-modal-sub-pick-strategy-field').prop('hidden', !showPickStrategy);
-    $('#blai-modal-sub-gov-select-grid').prop('hidden', !showChannel && !showPickStrategy);
+    $('#blai-modal-sub-gov-select-grid').prop('hidden', !showPickStrategy);
     $('#blai-modal-sub-clause-surgery-wrap').prop('hidden', operator !== 'word_delete');
 
     if (operator === 'word_delete' || operator === 'clause_surgery') {

@@ -225,11 +225,22 @@ function isLatestTrackableMessageIndex(index) {
 }
 
 function formatAiRewriteProgress(task, current, total, attempt = 1, maxAttempts = 1) {
-    const sentenceTargetCount = Math.max(0, Array.isArray(task?.items) ? task.items.length : 0);
     const safeTotal = Math.max(1, Number(total) || 1);
     const safeCurrent = Math.min(safeTotal, Math.max(1, Number(current) || 1));
     const safeMaxAttempts = Math.max(1, Number(maxAttempts) || 1);
     const safeAttempt = Math.min(safeMaxAttempts, Math.max(1, Number(attempt) || 1));
+    if (task?.rewriteStyleMode === 'full_passage') {
+        const passageChars = Number(task?.fullPassagePlan?.originalEditableLength)
+            || String(task?.snapshotText || '').length;
+        const issueCount = Number(task?.fullPassagePlan?.issueCount)
+            || (Array.isArray(task?.fullPassageMatches) ? task.fullPassageMatches.length : 0);
+        const issueNote = issueCount > 0 ? `标出问题 ${issueCount} 处` : '结合全文整体提质';
+        if (safeAttempt > 1) {
+            return `全篇正文约 ${passageChars} 字 · ${issueNote} · 正在重试 ${safeAttempt - 1}/${safeMaxAttempts - 1}…`;
+        }
+        return `全篇正文约 ${passageChars} 字 · ${issueNote} · 正在润色…`;
+    }
+    const sentenceTargetCount = Math.max(0, Array.isArray(task?.items) ? task.items.length : 0);
     if (safeAttempt > 1) {
         return `句子目标 ${sentenceTargetCount} 处 · 正在重试 ${safeAttempt - 1}/${safeMaxAttempts - 1} · 处理 ${safeCurrent}/${safeTotal}…`;
     }
@@ -238,7 +249,11 @@ function formatAiRewriteProgress(task, current, total, attempt = 1, maxAttempts 
 
 function notifyAiRewriteProgress(task, current, total, attempt = 1, maxAttempts = 1) {
     const retrying = Number(attempt) > 1;
-    notifyAiRewriteStatus('info', retrying ? 'AI 改写重试中' : 'AI 改写中', formatAiRewriteProgress(task, current, total, attempt, maxAttempts), {
+    const isFullPassage = task?.rewriteStyleMode === 'full_passage';
+    const title = isFullPassage
+        ? (retrying ? '全篇润色重试中' : '全篇润色中')
+        : (retrying ? '局部改写重试中' : '局部改写中');
+    notifyAiRewriteStatus('info', title, formatAiRewriteProgress(task, current, total, attempt, maxAttempts), {
         sticky: true,
         closeButton: true,
         cancellable: true,
@@ -392,8 +407,11 @@ function updateFloorStatusAndBadge(task, status, errorMessage = '') {
     const chatId = String(task?.chatId || getCurrentChatIdentity() || '');
     const index = Number(task?.index);
     const branchKey = String(task?.branchKey || 'main');
+    const styleMode = task?.rewriteStyleMode === 'full_passage'
+        ? 'full_passage'
+        : (task?.rewriteStyleMode === 'targeted' ? 'targeted' : '');
     if (!Number.isInteger(index) || index < 0) return;
-    setFloorAiRewriteStatus(chatId, index, branchKey, status, errorMessage);
+    setFloorAiRewriteStatus(chatId, index, branchKey, status, errorMessage, styleMode);
     try {
         injectDiffButtons([index]);
     } catch {
@@ -412,7 +430,7 @@ function finishAiRewriteApply(task, accepted) {
             reason: freshnessIssue,
         }, 'warn');
         updateFloorStatusAndBadge(task, 'failed', '消息状态已变化，未写回');
-        notifyAiRewriteStatus('error', 'AI 改写失败', '消息状态已变化，未写回', { timeOut: 8000, extendedTimeOut: 16000 });
+        notifyAiRewriteStatus('error', task.rewriteStyleMode === 'full_passage' ? '全篇润色失败' : '局部改写失败', '消息状态已变化，未写回', { timeOut: 8000, extendedTimeOut: 16000 });
         if (task.automatic === true) generationLifecycle.clearStreamingProgram(task.generationId);
         return { status: 'stale' };
     }
@@ -443,10 +461,12 @@ function finishAiRewriteApply(task, accepted) {
             rewriteStyleMode: task.rewriteStyleMode || 'targeted',
         });
         updateFloorStatusAndBadge(task, 'done');
-        const successText = task.rewriteStyleMode === 'full_passage'
+        const isFullPassage = task.rewriteStyleMode === 'full_passage';
+        const successTitle = isFullPassage ? '全篇润色成功' : '局部改写成功';
+        const successText = isFullPassage
             ? '已完成全篇润色'
             : `已应用 ${appliedCount} 个句子改写`;
-        notifyAiRewriteStatus('success', 'AI 改写成功', formatAiRewriteCompletionMessage(task, successText), { timeOut: 5000 });
+        notifyAiRewriteStatus('success', successTitle, formatAiRewriteCompletionMessage(task, successText), { timeOut: 5000 });
         return { status: 'applied', applyResult };
     }
     if (applyResult.reason !== 'no-text-change') {
@@ -809,9 +829,14 @@ function buildAiRewriteCandidate(payload, options = {}) {
         }
     }
 
-    const rewriteStyleMode = taskSettings.aiSettings?.rewriteStyleMode === 'full_passage'
-        ? 'full_passage'
-        : 'targeted';
+    const explicitStyleMode = options.rewriteStyleMode === 'full_passage' || options.rewriteStyleMode === 'targeted'
+        ? options.rewriteStyleMode
+        : (payload && typeof payload === 'object' && (payload.rewriteStyleMode === 'full_passage' || payload.rewriteStyleMode === 'targeted')
+            ? payload.rewriteStyleMode
+            : '');
+    const rewriteStyleMode = explicitStyleMode
+        || (taskSettings.aiSettings?.rewriteStyleMode === 'full_passage' ? 'full_passage' : 'targeted');
+    taskSettings.aiSettings.rewriteStyleMode = rewriteStyleMode;
     const rawRuleMatches = collectAiMatches(sourceText, settings, taskSettings.aiSettings, {
         rewriteStyleMode,
     });
@@ -1236,6 +1261,7 @@ async function runAiRewriteForMessage(payload, options = {}) {
         : buildAiRewriteTaskCheck(payload, {
             logTask: true,
             manual: options.manual === true,
+            rewriteStyleMode: options.rewriteStyleMode,
         });
     const readyTask = taskCheck.task;
     if (!readyTask) {
@@ -1417,11 +1443,25 @@ export function scheduleAiRewriteForMessage(payload, options = {}) {
     return true;
 }
 
-export function requestManualAiRewriteForMessage(payload) {
-    const taskCheck = buildAiRewriteTaskCheck(payload, { logTask: true, manual: true });
+export function requestManualAiRewriteForMessage(payload, options = {}) {
+    const requestedStyleMode = options?.rewriteStyleMode === 'full_passage' || options?.rewriteStyleMode === 'targeted'
+        ? options.rewriteStyleMode
+        : undefined;
+    const taskCheck = buildAiRewriteTaskCheck(payload, {
+        logTask: true,
+        manual: true,
+        rewriteStyleMode: requestedStyleMode,
+    });
     const task = taskCheck.task;
     if (!task) {
-        recordAiRewriteDebug('not-sent', { reason: taskCheck.reason || '未满足发送条件', manual: true }, 'warn');
+        const failTitle = requestedStyleMode === 'full_passage'
+            ? '全篇润色未发送'
+            : (requestedStyleMode === 'targeted' ? '局部改写未发送' : 'AI 改写未发送');
+        recordAiRewriteDebug('not-sent', {
+            reason: taskCheck.reason || '未满足发送条件',
+            manual: true,
+            rewriteStyleMode: requestedStyleMode || '',
+        }, 'warn');
         if (taskCheck.fallbackTask) {
             updateFloorStatusAndBadge(taskCheck.fallbackTask, 'failed', taskCheck.reason || '未满足发送条件');
         } else {
@@ -1430,13 +1470,18 @@ export function requestManualAiRewriteForMessage(payload) {
             const msg = Array.isArray(chat) && idx >= 0 && idx < chat.length ? chat[idx] : null;
             if (msg) {
                 updateFloorStatusAndBadge(
-                    { chatId: getCurrentChatIdentity(), index: idx, branchKey: getMessageDiffBranchKey(msg) },
+                    {
+                        chatId: getCurrentChatIdentity(),
+                        index: idx,
+                        branchKey: getMessageDiffBranchKey(msg),
+                        rewriteStyleMode: requestedStyleMode || '',
+                    },
                     'failed',
                     taskCheck.reason || '未满足发送条件',
                 );
             }
         }
-        notifyAiRewriteStatus('error', 'AI 改写未发送', taskCheck.reason || '未满足发送条件');
+        notifyAiRewriteStatus('error', failTitle, taskCheck.reason || '未满足发送条件');
         clearAiRewriteStatusToast();
         return false;
     }
@@ -1444,7 +1489,10 @@ export function requestManualAiRewriteForMessage(payload) {
     const rewriteState = aiRewriteState;
     if (isSameAiRewriteTask(rewriteState.runningTask, task)) {
         if (!rewriteState.statusToast) {
-            notifyAiRewriteProgress(task, 1, Math.max(1, groupRewriteItemsByPrompt(task.items, task.aiSettings).length));
+            const totalGroups = task.rewriteStyleMode === 'full_passage'
+                ? 1
+                : Math.max(1, groupRewriteItemsByPrompt(task.items, task.aiSettings).length);
+            notifyAiRewriteProgress(task, 1, totalGroups);
         }
         return false;
     }
@@ -1452,6 +1500,7 @@ export function requestManualAiRewriteForMessage(payload) {
     if (isSameAiRewriteTask(rewriteState.pendingApply?.task, task)) rewriteState.pendingApply = null;
     recordAiRewriteDebug('manual-request', {
         index: task.index,
+        rewriteStyleMode: task.rewriteStyleMode || 'targeted',
         sentenceTargetCount: task.items.length,
         rawAiMatchCount: task.rawAiMatchCount,
         matchedAiRuleCount: task.matchedAiRuleCount,
@@ -1459,6 +1508,7 @@ export function requestManualAiRewriteForMessage(payload) {
     runAiRewriteForMessage(payload, {
         waitForFinalCleanse: false,
         manual: true,
+        rewriteStyleMode: task.rewriteStyleMode,
         preparedTask: task,
     });
     return true;

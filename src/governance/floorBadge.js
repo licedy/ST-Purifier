@@ -49,6 +49,7 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         hasDiffChange: false,
         hasAiChange: false,
         aiStatus: 'idle',
+        aiStyleMode: '',
         aiErrorMessage: '',
         isReverted: false,
         ruleHits: [],
@@ -132,6 +133,7 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
     } else if (aiStatusEntry?.status === 'done' || hasAiChange) {
         aiStatus = 'done';
     }
+    const aiStyleMode = aiStatusEntry?.styleMode || '';
     const aiErrorMessage = aiStatus === 'failed' ? String(aiStatusEntry?.errorMessage || '') : '';
 
     const totalAlertCount = radarItems.length + crossFloorItems.length;
@@ -156,6 +158,7 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         hasDiffChange,
         hasAiChange,
         aiStatus,
+        aiStyleMode,
         aiErrorMessage,
         isReverted,
         ruleHits,
@@ -247,43 +250,62 @@ function renderRuleHitRow(index, hit) {
     `;
 }
 
-function resolveAiPolishUiState(aiStatus) {
+function resolveAiPolishUiState(aiStatus, aiStyleMode = '') {
+    const isFull = aiStyleMode === 'full_passage';
+    const isTargeted = aiStyleMode === 'targeted';
     if (aiStatus === 'running') {
         return {
             stateClass: 'is-running',
-            stateText: '润色中…',
-            btnText: '润色中…',
+            stateText: isFull ? '润色中…' : '改写中…',
+            targetedClass: isTargeted ? 'is-running' : '',
+            fullClass: isFull ? 'is-running' : '',
+            targetedLabel: isTargeted ? '改写中…' : '局部改写',
+            fullLabel: isFull ? '润色中…' : '全篇润色',
             disabledAttr: ' disabled',
         };
     }
     if (aiStatus === 'done') {
         return {
             stateClass: 'is-done',
-            stateText: '已润色',
-            btnText: '重新润色',
+            stateText: isFull ? '已全篇润色' : (isTargeted ? '已局部改写' : '已润色'),
+            targetedClass: isTargeted ? 'is-done' : '',
+            fullClass: isFull ? 'is-done' : '',
+            targetedLabel: '局部改写',
+            fullLabel: '全篇润色',
             disabledAttr: '',
         };
     }
     if (aiStatus === 'failed') {
         return {
             stateClass: 'is-failed',
-            stateText: '润色失败',
-            btnText: '重试润色',
+            stateText: isFull ? '润色失败' : (isTargeted ? '改写失败' : '润色失败'),
+            targetedClass: isTargeted ? 'is-failed' : '',
+            fullClass: isFull ? 'is-failed' : '',
+            targetedLabel: '局部改写',
+            fullLabel: '全篇润色',
             disabledAttr: '',
         };
     }
     return {
         stateClass: 'is-idle',
         stateText: '未润色',
-        btnText: 'AI 润色',
+        targetedClass: '',
+        fullClass: '',
+        targetedLabel: '局部改写',
+        fullLabel: '全篇润色',
         disabledAttr: '',
     };
+}
+
+function renderAiPolishButtonsHtml(index, aiUi) {
+    return `<button type="button" class="blai-floor-ai-polish is-targeted ${aiUi.targetedClass}" data-index="${index}" data-style-mode="targeted" title="仅发送命中句段交副 API 精准局部改写"${aiUi.disabledAttr}>${aiUi.targetedLabel}</button>`
+        + `<button type="button" class="blai-floor-ai-polish is-full ${aiUi.fullClass}" data-index="${index}" data-style-mode="full_passage" title="发送整篇正文并高亮问题段交副 API 全篇润色"${aiUi.disabledAttr}>${aiUi.fullLabel}</button>`;
 }
 
 function renderBadgeMarkup(index, summary) {
     const punctFixedCount = Number(summary.punctStats?.totalFixed) || 0;
     const totalPurified = summary.activeRuleHitCount + punctFixedCount;
-    const aiUi = resolveAiPolishUiState(summary.aiStatus);
+    const aiUi = resolveAiPolishUiState(summary.aiStatus, summary.aiStyleMode);
     const statusParts = [];
 
     if (summary.isReverted) {
@@ -312,7 +334,7 @@ function renderBadgeMarkup(index, summary) {
         ? `<button type="button" class="blai-floor-clear-pins" data-index="${index}">重置(${summary.pinMutationCount})</button>`
         : '';
     const aiErrorBannerHtml = summary.aiStatus === 'failed' && summary.aiErrorMessage
-        ? `<div class="blai-floor-ai-error">润色失败：${escapeHtml(summary.aiErrorMessage)}</div>`
+        ? `<div class="blai-floor-ai-error">${summary.aiStyleMode === 'targeted' ? '局部改写失败' : '全篇润色失败'}：${escapeHtml(summary.aiErrorMessage)}</div>`
         : '';
 
     if (summary.isReverted) {
@@ -323,7 +345,7 @@ function renderBadgeMarkup(index, summary) {
             <div class="blai-floor-badge-body">
                 <div class="blai-floor-badge-toolbar">
                     <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
-                    <button type="button" class="blai-floor-ai-polish ${aiUi.stateClass}" data-index="${index}"${aiUi.disabledAttr}>${aiUi.btnText}</button>
+                    ${renderAiPolishButtonsHtml(index, aiUi)}
                     <button type="button" class="blai-floor-open-diff" data-index="${index}">透视</button>
                 </div>
                 ${aiErrorBannerHtml}
@@ -408,7 +430,7 @@ function renderBadgeMarkup(index, summary) {
         </summary>
         <div class="blai-floor-badge-body">
             <div class="blai-floor-badge-toolbar">
-                <button type="button" class="blai-floor-ai-polish ${aiUi.stateClass}" data-index="${index}"${aiUi.disabledAttr}>${aiUi.btnText}</button>
+                ${renderAiPolishButtonsHtml(index, aiUi)}
                 <button type="button" class="blai-floor-open-diff" data-index="${index}">透视</button>
                 <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
                 ${clearPinsBtn}
@@ -630,13 +652,14 @@ export function bindFloorBadgeEvents() {
             refreshBadgeAndDiffAtIndex(index);
         });
 
-    // 6. Whole-floor AI Polish ("AI 润色本楼")
+    // 6. Whole-floor AI Polish ("局部改写" / "全篇润色")
     $(document)
         .off('click.blai-floor-ai-polish', '.blai-floor-ai-polish')
         .on('click.blai-floor-ai-polish', '.blai-floor-ai-polish', function(e) {
             e.preventDefault();
             e.stopPropagation();
             const index = Number($(this).attr('data-index'));
+            const styleMode = String($(this).attr('data-style-mode') || '').trim();
             if (!Number.isInteger(index) || index < 0) return;
             const { chat } = getAppContext();
             const msg = Array.isArray(chat) ? chat[index] : null;
@@ -644,7 +667,10 @@ export function bindFloorBadgeEvents() {
             if (isMessageDiffReverted(msg)) {
                 toggleFloorRevertAtIndex(index);
             }
-            requestManualAiRewriteForMessage(index);
+            const overrideMode = styleMode === 'full_passage' || styleMode === 'targeted'
+                ? styleMode
+                : undefined;
+            requestManualAiRewriteForMessage(index, overrideMode ? { rewriteStyleMode: overrideMode } : {});
         });
 
     // 7. Whole-floor Revert / Restore ("撤回本楼 / 恢复净化")

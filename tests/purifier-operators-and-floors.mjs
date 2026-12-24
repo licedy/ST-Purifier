@@ -24,6 +24,7 @@ import { collectAiMatches, collectCrossFloorAiMatches } from '../src/aiRewrite/m
 import { buildFullPassagePromptPlan } from '../src/aiRewrite/planning.js';
 import { parseAndRestoreFullPassageResponse } from '../src/aiRewrite/response.js';
 import { getFloorAiRewriteStatus, setFloorAiRewriteStatus, clearFloorAiRewriteStatuses } from '../src/aiRewrite/state.js';
+import { snapshotAiRewriteTaskSettings, isSameAiRewriteTask } from '../src/aiRewrite/task.js';
 import { computeFloorDiagnosticSummary } from '../src/governance/floorBadge.js';
 import { resolveCrossFloorConfig, scanCrossFloorRepeats, maskCrossFloorRepeatsForPrompt } from '../src/governance/crossFloorRadar.js';
 import { resolveAiGuardConfig, validateAndGuardAiReplacements } from '../src/governance/aiGuard.js';
@@ -832,19 +833,52 @@ test('v1.4.0: Global governance parameters (Cross-Floor & AI Oil Guard) and 4-st
     assert.equal(allowedWhenDisabled.rejectedCount, 0);
     assert.equal(allowedWhenDisabled.replacements[0].rewritten, '他带着自定义油词转过身。');
 
-    // 3. 4-state floor AI rewrite status tracking (idle -> running -> failed -> done)
+    // 3. 4-state floor AI rewrite status tracking with styleMode (idle -> running -> failed -> done)
     clearFloorAiRewriteStatuses();
     assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'idle');
-    setFloorAiRewriteStatus('chat-1', 3, 'swipe:0', 'running');
+    setFloorAiRewriteStatus('chat-1', 3, 'swipe:0', 'running', '', 'full_passage');
     assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'running');
-    setFloorAiRewriteStatus('chat-1', 3, 'swipe:0', 'failed', 'HTTP 429');
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').styleMode, 'full_passage');
+    setFloorAiRewriteStatus('chat-1', 3, 'swipe:0', 'failed', 'HTTP 429', 'targeted');
     assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'failed');
     assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').errorMessage, 'HTTP 429');
-    setFloorAiRewriteStatus('chat-1', 3, 'swipe:0', 'done');
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').styleMode, 'targeted');
+    setFloorAiRewriteStatus('chat-1', 3, 'swipe:0', 'done', '', 'full_passage');
     assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'done');
+    assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').styleMode, 'full_passage');
     assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').errorMessage, '');
     clearFloorAiRewriteStatuses();
     assert.equal(getFloorAiRewriteStatus('chat-1', 3, 'swipe:0').status, 'idle');
+
+    // 4. v1.4.2: snapshotAiRewriteTaskSettings preserves rewriteStyleMode, fullPassagePromptTemplate & governance configs
+    const snap = snapshotAiRewriteTaskSettings(
+        {
+            ...baseScopeSettings,
+            rules: [],
+            aiGuardConfig: { checkOilPatterns: false, checkLength: true },
+            aiGuardOilPatterns: ['自定义油词'],
+            crossFloorConfig: { windowSize: 6, includeInAiRewrite: false },
+        },
+        {
+            enabled: true,
+            rewriteStyleMode: 'full_passage',
+            fullPassagePromptTemplate: '自定义全篇润色指令',
+        },
+    );
+    assert.equal(snap.aiSettings.rewriteStyleMode, 'full_passage');
+    assert.equal(snap.aiSettings.fullPassagePromptTemplate, '自定义全篇润色指令');
+    assert.equal(snap.settings.aiGuardConfig.checkOilPatterns, false);
+    assert.deepEqual(snap.settings.aiGuardOilPatterns, ['自定义油词']);
+    assert.equal(snap.settings.crossFloorConfig.windowSize, 6);
+
+    const msgRef = { mes: 'hello' };
+    assert.equal(
+        isSameAiRewriteTask(
+            { automatic: false, messageRef: msgRef, branchKey: 'main', rewriteStyleMode: 'targeted' },
+            { automatic: false, messageRef: msgRef, branchKey: 'main', rewriteStyleMode: 'full_passage' },
+        ),
+        false,
+    );
 });
 
 
