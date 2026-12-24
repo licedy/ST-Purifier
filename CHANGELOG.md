@@ -4,6 +4,13 @@
 
 ---
 
+## [1.4.1] - 2026-12-24
+
+### 紧急热修
+* **修复扩展启动加载 `SyntaxError`（`src/events.js`）**：修正 `DEFAULT_PUNCTUATION_GOVERNANCE` 的导入路径（由 `./governance/punctuation.js` 更正为 `./governance/punctuationGovernance.js`），并完成全量 137 个原生 ES Module 模块导入/导出依赖静态校验，确保 SillyTavern / TauriTavern 零报错加载。
+
+---
+
 ## [1.4.0] - 2026-12-24
 
 ### 统一「智能改写 / 智能监控」、全篇润色、加权词池控频、规则编辑器对比度重制与全透明治理面板

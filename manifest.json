@@ -4,7 +4,7 @@
     "js": "index.js",
     "css": "style.css",
     "author": "Personal Fork (Based on Veridis)",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "description": "面向 SillyTavern / TauriTavern 的统一文本治理与净化工坊（ST-Purifier）：基于六大统一执行算子（含智能改写/智能监控合一、加权词池平替）与全篇润色副 API 的一体净化引擎，内置病句框与全透明全局治理参数面板。",
-    "update_note": "净化工坊（ST-Purifier）v1.4.0：合并「软八股监测」与「副 API 改写」为统一「智能改写 / 智能监控」体系；副 API 新增「全篇润色」整篇提质模式及单条规则「仅全篇润色生效」范围控制；「词池平替」支持「原词*权重」与重复写词比例控频、抽中原词静默留原；规则编辑弹窗视觉对比度全面增强并去除「同楼频次门槛」；全套 ? 说明重写为多行真说明书，生效位置改用酒馆原生「显示 / 提示词」术语；楼层角标去除 Swipe 胶囊、改用自然两字标签并区分 AI 润色 4 种状态；「范围」页开放标点治理、跨层防复读与防复油校验全部前端参数开关；透视窗智能监控全面精简为紧凑分组单行布局。"
+    "update_note": "净化工坊（ST-Purifier）v1.4.1：紧急修复 src/events.js 错误从 ./governance/punctuation.js 导入 DEFAULT_PUNCTUATION_GOVERNANCE 导致 SillyTavern 启动加载扩展报 SyntaxError 的问题，同步校验全量 137 个 ES Module 导入导出依赖。"
 }

@@ -29,7 +29,7 @@ import { bindClinicEvents } from './clinic/events.js';
 import { renderClinicWorkspace, syncClinicNavBadges } from './clinic/view.js';
 import { resolveCrossFloorConfig } from './governance/crossFloorRadar.js';
 import { DEFAULT_AI_OIL_PATTERNS, resolveAiGuardConfig } from './governance/aiGuard.js';
-import { DEFAULT_PUNCTUATION_GOVERNANCE } from './governance/punctuation.js';
+import { DEFAULT_PUNCTUATION_GOVERNANCE } from './governance/punctuationGovernance.js';
 
 export function bindEvents() {
     const { extension_settings, saveSettingsDebounced, eventSource } = getAppContext();
