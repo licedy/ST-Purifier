@@ -59,6 +59,10 @@ const responsivePageMetadata = {
         title: '绑定',
         description: '',
     },
+    clinic: {
+        title: '病句框与规则归纳',
+        description: '随手收集别扭句子（不立即改文），支持本地快速识别与副 API 批量聚类归纳成规则。',
+    },
     tools: {
         title: '绑定与工具',
         description: '管理预设自动绑定、前文透视、简繁兼容与本地诊断中心。',

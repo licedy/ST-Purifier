@@ -25,6 +25,8 @@ import { bindComposerButtonAiRewriteEvent, updateComposerButtonSetting } from '.
 import { bindFeedbackEvents } from './feedback/events.js';
 import { bindTourEvents } from './ui/tour.js';
 import { bindUiFontScaleEvents } from './ui/fontScale.js';
+import { bindClinicEvents } from './clinic/events.js';
+import { renderClinicWorkspace, syncClinicNavBadges } from './clinic/view.js';
 
 export function bindEvents() {
     const { extension_settings, saveSettingsDebounced, eventSource } = getAppContext();
@@ -36,6 +38,7 @@ export function bindEvents() {
         showResponsivePage('overview');
         renderTags();
         renderScopeTagsModal();
+        syncClinicNavBadges(extension_settings[extensionName]);
         $('#blai-purifier-popup').css('display', 'grid').hide().fadeIn(160);
     };
     bindComposerButtonAiRewriteEvent(eventSource);
@@ -50,6 +53,7 @@ export function bindEvents() {
         const pageId = String($(this).attr('data-page-target') || 'overview');
         showResponsivePage(pageId);
         if (pageId === 'clean') renderScopeTagsModal();
+        if (pageId === 'clinic') renderClinicWorkspace(extension_settings[extensionName]);
     });
 
     $(document).off('click', '#blai-purifier-popup [data-blai-click-proxy]').on('click', '#blai-purifier-popup [data-blai-click-proxy]', function(e) {
@@ -301,5 +305,6 @@ export function bindEvents() {
     bindZhEvents();
     bindAiSettingsEvents();
     bindPresetEvents();
+    bindClinicEvents();
     bindHostLifecycleEvents();
 }

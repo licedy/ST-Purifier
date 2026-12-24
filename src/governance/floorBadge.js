@@ -278,6 +278,7 @@ function renderBadgeMarkup(index, summary) {
                     <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
                     <button type="button" class="blai-floor-ai-polish" data-index="${index}">AI 润色本楼</button>
                     <button type="button" class="blai-floor-open-diff" data-index="${index}">对照透视</button>
+                    <button type="button" class="blai-floor-collect-sentence" data-index="${index}" title="把这楼里读着别扭但说不上哪不对的句子随手记入病句框（暂不改文）">+ 记入病句框</button>
                     ${branchScopeHint}
                 </div>
                 <div class="blai-floor-badge-empty">当前 Swipe 页处于免净化保护状态，直接展示原始文本。点击「恢复净化」可重新应用规则。</div>
@@ -344,6 +345,7 @@ function renderBadgeMarkup(index, summary) {
                 <button type="button" class="blai-floor-ai-polish" data-index="${index}">AI 润色本楼</button>
                 <button type="button" class="blai-floor-open-diff" data-index="${index}">对照透视</button>
                 <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
+                <button type="button" class="blai-floor-collect-sentence" data-index="${index}" title="把这楼里读着别扭但说不上哪不对的句子随手记入病句框（暂不改文）">+ 记入病句框</button>
                 ${clearPinsBtn}
                 ${branchScopeHint}
             </div>

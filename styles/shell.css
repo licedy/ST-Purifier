@@ -93,7 +93,7 @@
     border: 1px solid var(--border-color);
     background: color-mix(in srgb, var(--bg-base) 12%, transparent);
     display: none;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 4px;
     padding: 5px;
 }
@@ -461,7 +461,7 @@
     margin: 0 !important;
     padding: 4px 8px !important;
     display: grid !important;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
     gap: 0 !important;
     border: 0 !important;
     border-top: 1px solid var(--border-color) !important;

@@ -4,7 +4,7 @@
     "js": "index.js",
     "css": "style.css",
     "author": "Personal Fork (Based on Veridis)",
-    "version": "1.1.1",
-    "description": "面向 SillyTavern / TauriTavern 的统一文本治理与净化工坊（ST-Purifier）：基于五大判定门禁与七大底层执行算子的全新一体净化引擎。",
-    "update_note": "净化工坊（ST-Purifier）v1.1.1 多 Swipe 翻页区分与跨层润色闭环增强：新增楼层明细与对照透视的 Swipe X/Y 醒目标识及多页独立基线同步对账；打通「AI 润色本楼」对跨层高频套路/起手收尾复读及仅监测规则的一键副 API 整句换写与写回即时刷新；修正跨层复读雷达与酒馆 0 基 #N 楼层号对齐并合并连续重叠长短语碎片；修复多候选词池命中「↻ 换词」按钮显示与明细重复前缀。"
+    "version": "1.2.0",
+    "description": "面向 SillyTavern / TauriTavern 的统一文本治理与净化工坊（ST-Purifier）：基于五大判定门禁与七大底层执行算子的全新一体净化引擎，内置病句框与智能规则聚类归纳工坊。",
+    "update_note": "净化工坊（ST-Purifier）v1.2.0 新增「病句框与智能规则归纳工坊」：支持在聊天楼层底部点「+ 记入病句框」或批量粘贴收集别扭句子（暂不立刻改文），内置零延迟本地快速识别与深度理解七大算子机制的副 API 聚类归纳助手，自动找出高频雷同套路、匹配现有规则分组并展示真实引擎实测前后对比，支持一键并入规则池迭代净化。"
 }

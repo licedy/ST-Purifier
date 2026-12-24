@@ -14,6 +14,7 @@ import { mergeScopeTagsWithBuiltins, migrateLegacyCleanseInsideScopeSettings, no
 export { migrateLegacyCleanseInsideScopeSettings };
 import { normalizeZhVariantSettings, restoreZhDictionaryPackageFromCache } from '../zh/dictionary.js';
 import { buildFlavorWorkshopRulePack, DEFAULT_PURIFIER_PRESET_NAME, LEGACY_FLAVOR_PRESET_NAME } from '../governance/flavorPresets.js';
+import { normalizeSentenceInboxList } from '../clinic/model.js';
 
 const { extension_settings } = extensionsModule;
 
@@ -228,6 +229,8 @@ export function ensureSettingsShape() {
     }
     if (settings.protectPersonaDescription === undefined) settings.protectPersonaDescription = false;
     settings.guidedTourSeen = { main: true, deepClean: true };
+    settings.sentenceInbox = normalizeSentenceInboxList(settings.sentenceInbox);
+    if (!Array.isArray(settings.clinicLastAnalysis)) settings.clinicLastAnalysis = [];
     normalizeAiRewriteSettings(settings);
     if (settings.legacySettingsCopied === undefined) settings.legacySettingsCopied = false;
     cleanupInvalidPresetBindings();

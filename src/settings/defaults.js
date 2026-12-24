@@ -373,6 +373,8 @@ export const defaultSettings = {
         main: true,
         deepClean: true,
     },
+    sentenceInbox: [],
+    clinicLastAnalysis: [],
     aiRewrite: { ...defaultAiRewriteSettings },
     legacySettingsCopied: false,
 };
