@@ -76,6 +76,7 @@ export function bindHostLifecycleEvents() {
             visualOnly: false,
             diffSourceMes: currentText,
             streamingFrame: frame,
+            emitRenderedEvent: options.emitRenderedEvent,
         });
         if (options.acknowledgeGenerationId
             && cleanseResult?.dataChanged === true
@@ -145,6 +146,10 @@ export function bindHostLifecycleEvents() {
             runFinalStreamingCleanse(stablePayload, {
                 acknowledgeGenerationId: resolution.generationId,
                 acknowledgementSource: 'direct-final-cleanse',
+                // Inside onProgressStreaming(..., true), SillyTavern emits CHARACTER_MESSAGE_RENDERED
+                // right after our hook returns; emitting a second one causes status bars (e.g. newspaper)
+                // to render twice.
+                emitRenderedEvent: source === 'streaming-committed-final' ? false : 'auto',
             });
             return;
         }

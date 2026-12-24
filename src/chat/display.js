@@ -173,13 +173,17 @@ export function refreshMessageDisplay(index, options = {}) {
         try {
             hostUpdateMessageBlock(index, message);
             const isBaiBaiInstalled = isBaiBaiToolkitInstalled();
-            const shouldEmitRenderedEvent = options.emitRenderedEvent === true
+            const suppressRenderedEvents = options.emitRenderedEvent === false;
+            const shouldEmitRenderedEvent = !suppressRenderedEvents && (
+                options.emitRenderedEvent === true
                 || (options.emitRenderedEvent === 'auto'
                     && !usesManagedTauriTavernChatSurface()
-                    && looksLikeTemplateRenderedContent(index, message));
-            const shouldNotifyRenderedEvent = shouldEmitRenderedEvent || isBaiBaiInstalled;
+                    && looksLikeTemplateRenderedContent(index, message))
+            );
+            const shouldNotifyRenderedEvent = !suppressRenderedEvents && (shouldEmitRenderedEvent || isBaiBaiInstalled);
             const needsHostSettle = isTauriTavernHost() || isBaiBaiInstalled;
-            const shouldEmitMessageUpdatedEvent = isLoreFrameInstalled()
+            const shouldEmitMessageUpdatedEvent = !suppressRenderedEvents
+                && isLoreFrameInstalled()
                 && !shouldNotifyRenderedEvent;
             const pendingEvents = [];
             if (shouldNotifyRenderedEvent) pendingEvents.push(scheduleRenderedEvent(index, message, stContext));

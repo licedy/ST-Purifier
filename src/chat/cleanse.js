@@ -434,7 +434,9 @@ export function performIncrementalCleanse(payload, options = {}) {
     }
 
     if (displayedContentChanged) {
-        refreshMessageDisplay(index, { emitRenderedEvent: 'auto' });
+        refreshMessageDisplay(index, {
+            emitRenderedEvent: options.emitRenderedEvent !== undefined ? options.emitRenderedEvent : 'auto',
+        });
     }
     if (dataChanged) {
         queueIncrementalChatSave();

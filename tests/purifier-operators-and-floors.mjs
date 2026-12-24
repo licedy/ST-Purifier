@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { buildFlavorWorkshopRulePack, DEFAULT_PURIFIER_PRESET_NAME } from '../src/governance/flavorPresets.js';
 import { buildHitSentenceContext } from '../src/governance/clauseSurgery.js';
@@ -39,6 +40,8 @@ import {
     reconcileTrackedChatFloors,
     toggleFloorRevertAtIndex,
 } from '../src/chat/cleanse.js';
+import { refreshMessageDisplay } from '../src/chat/display.js';
+import { containsRichTemplateMarkup, hasMountedRichStatusBarDom } from '../src/dom/streaming.js';
 
 const baseScopeSettings = {
     twoLevelScopeMigrated: true,
@@ -974,6 +977,75 @@ test('v1.4.4: Floor hits attach complete before/after sentenceContext for word r
         `${deleteHit.sentenceContext.afterPrefix}${deleteHit.sentenceContext.afterSuffix}`,
         '她往后靠去，尾椎骨抵在温热的木栏上，又攥住了他的袖口。',
     );
+});
+
+test('v1.4.5: Streaming status-bar double-render guards & mobile modal checkbox CSS integrity', async () => {
+    // 1. Rich status-bar DOM & HTML detectors catch newspaper / TavernHelper / iframe / style cards, not plain prose
+    assert.equal(hasMountedRichStatusBarDom({ querySelector: () => null }), false);
+    assert.equal(hasMountedRichStatusBarDom({ querySelector: (sel) => (sel.includes('newspaper') ? {} : null) }), true);
+    assert.equal(containsRichTemplateMarkup('<p>普通正文段落。</p>'), false);
+    assert.equal(containsRichTemplateMarkup('<div class="newspaper-status"><style>.newspaper-status{}</style></div>'), true);
+    assert.equal(containsRichTemplateMarkup('<div class="TH-render"></div>'), true);
+    assert.equal(containsRichTemplateMarkup('<iframe srcdoc="<html></html>"></iframe>'), true);
+
+    // 2. refreshMessageDisplay strictly suppresses CHARACTER_MESSAGE_RENDERED when emitRenderedEvent === false
+    //    (prevents newspaper status bar double-render during streaming-committed-final), while 'auto' still emits for post-hoc updates.
+    const emitted = [];
+    const updatedIndices = [];
+    const mockChat = [{
+        is_user: false,
+        mes: '正文内容。\n<div class="newspaper"><html><style>.n{}</style></html></div>',
+    }];
+    const mockEventSource = {
+        emit: (type, idx) => { emitted.push({ type, idx }); },
+    };
+    const mockEventTypes = {
+        CHARACTER_MESSAGE_RENDERED: 'CHARACTER_MESSAGE_RENDERED',
+        USER_MESSAGE_RENDERED: 'USER_MESSAGE_RENDERED',
+        MESSAGE_UPDATED: 'MESSAGE_UPDATED',
+    };
+    initAppContext({
+        chat: mockChat,
+        eventSource: mockEventSource,
+        event_types: mockEventTypes,
+        updateMessageBlock: (idx) => { updatedIndices.push(idx); },
+        getSillyTavernContext: () => ({
+            chat: mockChat,
+            eventSource: mockEventSource,
+            eventTypes: mockEventTypes,
+            updateMessageBlock: (idx) => { updatedIndices.push(idx); },
+        }),
+    });
+
+    const prevRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (fn) => fn();
+    try {
+        refreshMessageDisplay(0, { emitRenderedEvent: false });
+        await new Promise((r) => setTimeout(r, 0));
+        assert.deepEqual(updatedIndices, [0]);
+        assert.equal(emitted.length, 0, 'streaming finalization with emitRenderedEvent: false must NOT double-emit CHARACTER_MESSAGE_RENDERED');
+
+        refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
+        await new Promise((r) => setTimeout(r, 0));
+        assert.equal(emitted.length, 1, 'post-hoc template refresh with emitRenderedEvent: auto must emit CHARACTER_MESSAGE_RENDERED once');
+        assert.equal(emitted[0].type, 'CHARACTER_MESSAGE_RENDERED');
+    } finally {
+        globalThis.requestAnimationFrame = prevRaf;
+    }
+
+    // 3. CSS regression guard: foundation.css must never apply bare .blai-modal-shell input sizing to checkboxes
+    const foundationCss = readFileSync(new URL('../styles/foundation.css', import.meta.url), 'utf8');
+    assert.doesNotMatch(
+        foundationCss,
+        /\.blai-modal-shell\s+input\s*,/,
+        'foundation.css must exclude checkbox/radio/range from .blai-modal-shell input rules',
+    );
+    const responsiveCss = readFileSync(new URL('../styles/responsive.css', import.meta.url), 'utf8');
+    assert.match(responsiveCss, /#blai-subrule-edit-modal\s+\.blai-subrule-gov-check\s+input\[type="checkbox"\]/);
+    assert.match(responsiveCss, /#blai-purifier-popup\s+\.blai-gov-check-row\s+input\[type="checkbox"\]/);
+    assert.match(responsiveCss, /#blai-purifier-popup\s+\.blai-clinic-skip-dialogue\s+input\[type="checkbox"\]/);
+    assert.match(responsiveCss, /#blai-deep-clean-workspace\s+\.blai-deep-clean-choice\s+input\[type="checkbox"\]/);
+    assert.match(responsiveCss, /appearance:\s*none\s*!important/);
 });
 
 

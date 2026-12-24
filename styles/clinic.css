@@ -371,9 +371,11 @@
 #blai-purifier-popup .blai-clinic-skip-dialogue {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     font-size: calc(11.5px * var(--blai-ui-font-scale, 1));
     color: var(--text-muted);
+    cursor: pointer;
+    user-select: none;
 }
 
 #blai-purifier-popup .blai-clinic-commit-btn {

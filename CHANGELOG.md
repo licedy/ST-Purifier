@@ -4,6 +4,21 @@
 
 ---
 
+## [1.4.5] - 2026-12-24
+
+### 全站自定义复选框重绘、移动端弹窗精修与修复流式渲染状态栏重复渲染两次
+* **根治手机端复选框被拉成白竖条 & 全站复选框统一重绘（`styles/foundation.css`、`styles/responsive.css`、`styles/home.css`、`styles/clinic.css`）**：
+  * 修复 `styles/foundation.css` 移动端媒体查询中 `.blai-modal-shell input` 未排除 `checkbox / radio / range` 导致弹窗内复选框被强制拉伸成 `min-height: 38px` 白色竖条、无法分辨勾选状态的缺陷。
+  * 全面排查全项目全部 4 处可见复选框（规则编辑弹窗「判定条件」、范围页全局治理开关、病句框忽略引号、深度净化资源列表），统一使用 `appearance: none` 重绘为高对比度 16×16 圆角方框与主题自适应对勾（同步清除宿主主题 `::before` 伪元素残留），深浅主题均清晰可辨。
+* **规则编辑弹窗移动端细节精修（`styles/home.css`、`styles/foundation.css`）**：
+  * 修复顶部模式下拉框（如 `正则表达式 ⌄`）因受通用 `.blai-modal-shell .blai-input` 边框影响而左贴边裁切的问题，改为带合适左右内边距的独立圆角胶囊下拉并校准箭头位置。
+  * 优化顶部关闭按钮尺寸与边框比例、增加正文滚动区顶部呼吸间距，并统一底部「删除」与「保存」按钮高度对齐（桌面 44px / 手机 40px）。
+* **修复流式生成时 `newspaper` 等前端状态栏渲染两次（`src/dom/streaming.js`、`src/host/streaming.js`、`src/host/lifecycleEvents.js`、`src/chat/cleanse.js`、`src/chat/display.js`）**：
+  * 流式最后一帧（`isFinal === true`）跳过冗余的 `renderStreamingProgram` 二次写入，并在 `streaming-committed-final` 收尾净化调用 `refreshMessageDisplay` 时传入 `emitRenderedEvent: false`（`display.js` 严格静默 `CHARACTER_MESSAGE_RENDERED` 与 `MESSAGE_UPDATED`），避免抢在 SillyTavern 宿主 `finishStreaming()` 之前多派发一次渲染事件导致状态栏被触发渲染两次。
+  * 流式中途新增 `hasMountedRichStatusBarDom` 与 `containsRichTemplateMarkup` 检测：当 `.mes_text` 已挂载或格式化结果包含 `iframe` / `.TH-render` / `<style>` / `<script>` / `status-bar` / `newspaper` 等富状态栏组件时，不再中途重复调用 `applyStreamFadeIn` 或覆盖 DOM，留待流式结束一次性洁净落盘与单次渲染。
+
+---
+
 ## [1.4.4] - 2026-12-24
 
 ### 楼层折叠条直达「透视」、修复「手改」按钮溢出并新增单条「全句」改前/改后对比

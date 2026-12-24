@@ -827,7 +827,7 @@
     transform: none !important;
 }
 
-#blai-purifier-popup .blai-select-box, #blai-purifier-popup .blai-input, .blai-modal-shell .blai-input, .blai-modal-shell .blai-textarea {
+#blai-purifier-popup .blai-select-box, #blai-purifier-popup .blai-input, .blai-modal-shell .blai-input:not(.blai-subrule-mode-select), .blai-modal-shell .blai-textarea {
     min-height: 38px !important;
     border-radius: 12px !important;
     border: 1px solid var(--border-color) !important;
@@ -946,11 +946,11 @@
     font-weight: 800 !important;
 }}
 
-@media (max-width: 600px) {.blai-modal-shell input, .blai-modal-shell select, .blai-modal-shell textarea {
+@media (max-width: 600px) {.blai-modal-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .blai-modal-shell select, .blai-modal-shell textarea {
     font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
 }}
 
-@media (max-width: 600px) {.blai-modal-shell input, .blai-modal-shell select {
+@media (max-width: 600px) {.blai-modal-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .blai-modal-shell select:not(.blai-subrule-mode-select):not(.blai-subrule-inline-select) {
     min-height: 38px !important;
     border-radius: 8px !important;
 }}

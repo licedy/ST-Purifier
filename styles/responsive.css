@@ -38,6 +38,94 @@
     background: color-mix(in srgb, #7c3aed 12%, var(--bg-surface)) !important;
 }
 
+/* Unified theme-proof 16px square checkbox for ALL visible checkbox inputs across
+   every modal & panel (prevents SillyTavern / TauriTavern mobile themes or modal input
+   rules from stretching native checkboxes into vertical white bars) */
+#blai-subrule-edit-modal .blai-subrule-gov-check input[type="checkbox"],
+#blai-purifier-popup .blai-gov-check-row input[type="checkbox"],
+#blai-purifier-popup .blai-clinic-skip-dialogue input[type="checkbox"],
+#blai-deep-clean-workspace .blai-deep-clean-choice input[type="checkbox"] {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    position: relative !important;
+    display: inline-block !important;
+    flex: 0 0 16px !important;
+    width: 16px !important;
+    min-width: 16px !important;
+    max-width: 16px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+    max-height: 16px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 1.5px solid color-mix(in srgb, var(--text-secondary) 64%, var(--border-color)) !important;
+    border-radius: 5px !important;
+    background: color-mix(in srgb, var(--bg-base) 82%, transparent) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    filter: none !important;
+    outline: none !important;
+    vertical-align: middle !important;
+    box-sizing: border-box !important;
+    cursor: pointer !important;
+    transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease !important;
+}
+
+#blai-purifier-popup .blai-gov-check-row input[type="checkbox"] {
+    margin-top: 2px !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-check input[type="checkbox"]::before,
+#blai-purifier-popup .blai-gov-check-row input[type="checkbox"]::before,
+#blai-purifier-popup .blai-clinic-skip-dialogue input[type="checkbox"]::before,
+#blai-deep-clean-workspace .blai-deep-clean-choice input[type="checkbox"]::before {
+    content: none !important;
+    display: none !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-check input[type="checkbox"]::after,
+#blai-purifier-popup .blai-gov-check-row input[type="checkbox"]::after,
+#blai-purifier-popup .blai-clinic-skip-dialogue input[type="checkbox"]::after,
+#blai-deep-clean-workspace .blai-deep-clean-choice input[type="checkbox"]::after {
+    content: "" !important;
+    position: absolute !important;
+    left: 50% !important;
+    top: 46% !important;
+    width: 4.5px !important;
+    height: 8.5px !important;
+    border-style: solid !important;
+    border-color: var(--bg-base) !important;
+    border-width: 0 2px 2px 0 !important;
+    transform: translate(-50%, -50%) rotate(45deg) scale(0.75) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: opacity 0.12s ease, transform 0.12s ease !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-check input[type="checkbox"]:checked,
+#blai-purifier-popup .blai-gov-check-row input[type="checkbox"]:checked,
+#blai-purifier-popup .blai-clinic-skip-dialogue input[type="checkbox"]:checked,
+#blai-deep-clean-workspace .blai-deep-clean-choice input[type="checkbox"]:checked {
+    border-color: var(--accent-color) !important;
+    background: var(--accent-color) !important;
+    background-image: none !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-check input[type="checkbox"]:checked::after,
+#blai-purifier-popup .blai-gov-check-row input[type="checkbox"]:checked::after,
+#blai-purifier-popup .blai-clinic-skip-dialogue input[type="checkbox"]:checked::after,
+#blai-deep-clean-workspace .blai-deep-clean-choice input[type="checkbox"]:checked::after {
+    opacity: 1 !important;
+    transform: translate(-50%, -50%) rotate(45deg) scale(1) !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-gov-check input[type="checkbox"]:focus-visible,
+#blai-purifier-popup .blai-gov-check-row input[type="checkbox"]:focus-visible,
+#blai-purifier-popup .blai-clinic-skip-dialogue input[type="checkbox"]:focus-visible,
+#blai-deep-clean-workspace .blai-deep-clean-choice input[type="checkbox"]:focus-visible {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color) 28%, transparent) !important;
+}
+
 /* ==========================================================================
    DESKTOP DUAL-LAYOUT (> 680px): Visible Styled Scrollbars & Full Copy
    ========================================================================== */
