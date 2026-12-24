@@ -16,19 +16,19 @@ export const clinicRuntimeState = {
 };
 
 const OPERATOR_OPTIONS = [
-    { value: 'clause_surgery', label: '分句手术刀（独立短分句整句切除+主语过继）' },
-    { value: 'word_delete', label: '直删瘦身（删虚浮修饰词+标点缝合）' },
-    { value: 'pattern_unwrap', label: '句壳拆解（正则剥离句式外壳保留核心）' },
-    { value: 'hash_pool', label: '词池平替（平实词汇轮换校准）' },
-    { value: 'monitor_only', label: '软八股监测（仅胶囊标亮，按需点AI润色本楼）' },
-    { value: 'ai_rewrite', label: '副 API 润色（命中时由副模型改写整句）' },
+    { value: 'clause_surgery', label: '分句手术刀' },
+    { value: 'word_delete', label: '直删瘦身' },
+    { value: 'pattern_unwrap', label: '句壳拆解' },
+    { value: 'hash_pool', label: '词池平替' },
+    { value: 'monitor_only', label: '软八股监测' },
+    { value: 'ai_rewrite', label: '副 API 局部润色' },
 ];
 
 const CHANNEL_OPTIONS = [
-    { value: 'both', label: '双通道（改当前正文 + 发AI前防传染）' },
-    { value: 'prompt', label: '仅不喂 AI（正文保留不动，仅发AI前剥离防抄袭）' },
-    { value: 'monitor', label: '仅软八股胶囊标亮（不硬删）' },
-    { value: 'display', label: '仅改当前显示正文' },
+    { value: 'both', label: '正文与上下文' },
+    { value: 'prompt', label: '仅上下文剥离' },
+    { value: 'monitor', label: '仅监测' },
+    { value: 'display', label: '仅正文显示' },
 ];
 
 export function renderDraftPreviewsHtml(previews = []) {
@@ -40,7 +40,7 @@ export function renderDraftPreviewsHtml(previews = []) {
         const afterHtml = showArrow
             ? (p.after.trim()
                 ? `<span class="blai-clinic-preview-after">${escapeHtml(p.after)}</span>`
-                : '<span class="blai-clinic-preview-deleted">（整句已干净切除）</span>')
+                : '<span class="blai-clinic-preview-deleted">整句切除</span>')
             : '';
         return `
             <div class="blai-clinic-preview-item ${p.changed ? 'is-changed' : 'is-unchanged'}">
@@ -82,12 +82,12 @@ function renderProposalCardHtml(proposal, cardIndex, existingRules = []) {
 
     const draft = proposal.draft;
     const ruleOptionsHtml = [
-        `<option value="__CREATE_NEW__" ${draft.action === 'create_group' ? 'selected' : ''}>＋ 新建独立规则分组…</option>`,
+        `<option value="__CREATE_NEW__" ${draft.action === 'create_group' ? 'selected' : ''}>＋ 新建规则分组</option>`,
         ...(Array.isArray(existingRules) ? existingRules : []).map((r) => {
             const rName = String(r?.name || '').trim();
             if (!rName) return '';
             const selected = draft.action === 'append_existing' && draft.targetRuleName === rName ? 'selected' : '';
-            return `<option value="${escapeHtml(rName)}" ${selected}>并入现有组：《${escapeHtml(rName)}》</option>`;
+            return `<option value="${escapeHtml(rName)}" ${selected}>并入：《${escapeHtml(rName)}》</option>`;
         }),
     ].join('');
 
@@ -113,8 +113,8 @@ function renderProposalCardHtml(proposal, cardIndex, existingRules = []) {
         : '';
 
     const commitBtnLabel = draft.action === 'append_existing' && draft.targetRuleName
-        ? `✓ 一键并入《${draft.targetRuleName}》并生效`
-        : '✓ 新建规则分组并立即生效';
+        ? `✓ 并入《${draft.targetRuleName}》`
+        : '✓ 新建分组并生效';
 
     return `
         <article class="blai-clinic-card" data-card-index="${cardIndex}">
@@ -131,19 +131,19 @@ function renderProposalCardHtml(proposal, cardIndex, existingRules = []) {
 
             <div class="blai-clinic-draft-grid">
                 <label class="blai-clinic-field">
-                    <span>归入哪条规则组</span>
+                    <span>目标分组</span>
                     <select class="blai-clinic-draft-group-select" data-card-index="${cardIndex}">
                         ${ruleOptionsHtml}
                     </select>
                 </label>
 
                 <label class="blai-clinic-field blai-clinic-new-group-wrap" ${showNewGroupInput ? '' : 'hidden'}>
-                    <span>新规则组名称</span>
+                    <span>新分组名</span>
                     <input type="text" class="blai-clinic-draft-new-group" data-card-index="${cardIndex}" value="${escapeHtml(draft.newGroupName || '')}" placeholder="输入新规则分组名称">
                 </label>
 
                 <label class="blai-clinic-field">
-                    <span>匹配执行机制（底层算子）</span>
+                    <span>执行算子</span>
                     <select class="blai-clinic-draft-operator" data-card-index="${cardIndex}">
                         ${operatorOptionsHtml}
                     </select>
@@ -157,30 +157,30 @@ function renderProposalCardHtml(proposal, cardIndex, existingRules = []) {
                 </label>
 
                 <label class="blai-clinic-field blai-clinic-field-wide">
-                    <span>${draft.mode === 'regex' ? '匹配正则表达式（每行一条）' : '查找词 / 短语（逗号或换行分隔）'}</span>
-                    <textarea class="blai-clinic-draft-targets" data-card-index="${cardIndex}" rows="2" placeholder="${draft.operator === 'clause_surgery' ? '可选字面兜底词（或留空仅用下方分句骨架）' : '输入要匹配的套话短语或正则'}">${escapeHtml(targetsText)}</textarea>
+                    <span>${draft.mode === 'regex' ? '正则表达式' : '查找词组'}</span>
+                    <textarea class="blai-clinic-draft-targets" data-card-index="${cardIndex}" rows="2" placeholder="${draft.operator === 'clause_surgery' ? '附加查找词，或留空仅用下方槽位骨架' : '输入查找词组或正则'}">${escapeHtml(targetsText)}</textarea>
                 </label>
 
                 <label class="blai-clinic-field blai-clinic-field-wide blai-clinic-skeleton-wrap" ${showSkeletonField ? '' : 'hidden'}>
-                    <span>分句槽位组合骨架（每行一条，用 + 连接槽位，? 代表可选）</span>
-                    <textarea class="blai-clinic-draft-skeletons" data-card-index="${cardIndex}" rows="2" placeholder="例：(喉结|喉头) + (上下|轻轻)? + (滚动|滑动|一滚)">${escapeHtml(skeletonsText)}</textarea>
+                    <span>槽位骨架</span>
+                    <textarea class="blai-clinic-draft-skeletons" data-card-index="${cardIndex}" rows="2" placeholder="每行一条，用 + 连接各槽位词组">${escapeHtml(skeletonsText)}</textarea>
                 </label>
 
                 <label class="blai-clinic-field blai-clinic-field-wide blai-clinic-replacement-wrap" ${showReplacementField ? '' : 'hidden'}>
-                    <span>${draft.operator === 'pattern_unwrap' ? '保留捕获组（如 $1，留空代表削去句尾）' : '平实候选替换词池（逗号分隔，禁止填同义新八股）'}</span>
-                    <input type="text" class="blai-clinic-draft-replacements" data-card-index="${cardIndex}" value="${escapeHtml(replacementsText)}" placeholder="${draft.operator === 'pattern_unwrap' ? '例：$1' : '例：忽然，突然，一下子'}">
+                    <span>${draft.operator === 'pattern_unwrap' ? '保留主干' : '候选词池'}</span>
+                    <input type="text" class="blai-clinic-draft-replacements" data-card-index="${cardIndex}" value="${escapeHtml(replacementsText)}" placeholder="${draft.operator === 'pattern_unwrap' ? '$1' : '逗号分隔多个候选词'}">
                 </label>
 
                 <label class="blai-clinic-field blai-clinic-field-wide blai-clinic-aiprompt-wrap" ${showAiPromptField ? '' : 'hidden'}>
-                    <span>副 API 改写指令</span>
-                    <input type="text" class="blai-clinic-draft-aiprompt" data-card-index="${cardIndex}" value="${escapeHtml(draft.aiPromptTemplate || '')}" placeholder="例：保留动作核心，消除油腻修饰，改写得自然克制">
+                    <span>单条改写要求</span>
+                    <input type="text" class="blai-clinic-draft-aiprompt" data-card-index="${cardIndex}" value="${escapeHtml(draft.aiPromptTemplate || '')}" placeholder="选填，仅在触发副 API 时发给模型参考">
                 </label>
             </div>
 
             ${warningHtml}
 
             <div class="blai-clinic-preview-box">
-                <div class="blai-clinic-preview-head">真实引擎实测效果预览（所见即所得）</div>
+                <div class="blai-clinic-preview-head">效果预览</div>
                 <div class="blai-clinic-preview-list" data-preview-for="${cardIndex}">
                     ${renderDraftPreviewsHtml(proposal.previews)}
                 </div>
@@ -189,7 +189,7 @@ function renderProposalCardHtml(proposal, cardIndex, existingRules = []) {
             <footer class="blai-clinic-card-foot">
                 <label class="blai-clinic-skip-dialogue">
                     <input type="checkbox" class="blai-clinic-draft-skip-dialogue" data-card-index="${cardIndex}" ${draft.skipDialogue !== false ? 'checked' : ''}>
-                    <span>自动跳过角色对话引号（仅净化旁白）</span>
+                    <span>跳过引号对白</span>
                 </label>
                 <button type="button" class="blai-clinic-commit-btn" data-card-index="${cardIndex}" ${draft.isValid ? '' : 'disabled'}>
                     ${escapeHtml(commitBtnLabel)}

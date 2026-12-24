@@ -79,12 +79,14 @@ export function scanGovernanceRadar(text, settings = {}, options = {}) {
     const rules = Array.isArray(settings?.rules) ? settings.rules : [];
     const rawHits = [];
 
-    for (const rule of rules) {
+    for (let ruleIndex = 0; ruleIndex < rules.length; ruleIndex++) {
+        const rule = rules[ruleIndex];
         if (!rule || rule.enabled === false) continue;
         const ruleName = String(rule.name || '未命名规则组');
         const subRules = Array.isArray(rule.subRules) ? rule.subRules : [];
 
-        for (const sub of subRules) {
+        for (let subRuleIndex = 0; subRuleIndex < subRules.length; subRuleIndex++) {
+            const sub = subRules[subRuleIndex];
             if (!sub || sub.enabled === false) continue;
             const gov = normalizeSubRuleGovernance(sub);
             if (!allowedChannels.has(gov.channel)) continue;
@@ -113,6 +115,8 @@ export function scanGovernanceRadar(text, settings = {}, options = {}) {
                             continue;
                         }
                         subHits.push({
+                            ruleIndex,
+                            subRuleIndex,
                             ruleName,
                             remark: String(sub.remark || '').trim(),
                             channel: gov.channel,

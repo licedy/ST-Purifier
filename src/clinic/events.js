@@ -8,7 +8,9 @@ import { updateToolbarUI } from '../presets/view.js';
 import { showResponsivePage } from '../ui/shell.js';
 import { reconcileTrackedChatFloors } from '../chat/cleanse.js';
 import { getMessageSwipeIndex } from '../chat/messageBranch.js';
+import { resolveMessageIndexFromDomNode } from '../dom/message.js';
 import { escapeHtml } from '../diff/compare.js';
+import { showToast } from '../ui/notifications.js';
 import { splitTextRangeIntoSentences } from '../text/sentences.js';
 import { resolveTwoLevelScopePlan } from '../scope/slicer.js';
 import {
@@ -463,117 +465,176 @@ export function bindClinicEvents() {
             }
         });
 
-    // 10. Chat Floor Quick-Collect ("+ 记入病句框" inside #N 楼净化明细)
+    // 10. Strict "Selected-Text + Double-Click" Floating Bubble inside chat .mes_text
+    // Must ONLY open when user FIRST explicitly selects >= 2 chars in .mes_text, and THEN double-clicks on that selection.
+    // Direct double-clicking on unselected text or plain selecting without double-click MUST NOT open the bubble.
+    let armedSelection = null;
+    let pendingDblClickSelection = null;
+    let pendingClearTimer = null;
+    let lastPointerDownDetail = 0;
+
+    function closeSelectionClinicPopover() {
+        $('#blai-selection-clinic-popover').remove();
+    }
+
+    function readActiveMesTextSelection() {
+        const sel = globalThis.getSelection?.();
+        if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+        const text = String(sel.toString() || '').trim();
+        if (text.length < 2) return null;
+        const range = sel.getRangeAt(0);
+        const anchorEl = sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement;
+        const focusEl = sel.focusNode?.nodeType === 1 ? sel.focusNode : sel.focusNode?.parentElement;
+        const mesTextEl = anchorEl?.closest?.('#chat .mes_text') || focusEl?.closest?.('#chat .mes_text');
+        if (!mesTextEl) return null;
+        if (focusEl && !mesTextEl.contains(focusEl)) return null;
+        const mesNode = mesTextEl.closest('.mes');
+        const index = resolveMessageIndexFromDomNode(mesNode);
+        const rect = range.getBoundingClientRect();
+        return {
+            text,
+            mesTextEl,
+            mesNode,
+            index,
+            rect: rect && (rect.width > 0 || rect.height > 0)
+                ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height }
+                : null,
+        };
+    }
+
+    function buildSourceLabelForFloorIndex(index) {
+        if (!Number.isInteger(index) || index < 0) return '';
+        const { chat } = getAppContext();
+        const msg = Array.isArray(chat) ? chat[index] : null;
+        if (!msg) return `#${index} 楼`;
+        const swipeIdx = getMessageSwipeIndex(msg);
+        const swipeCount = Array.isArray(msg?.swipes) ? msg.swipes.length : 0;
+        return swipeCount > 1 && swipeIdx >= 0
+            ? `#${index} 楼 · ${swipeIdx + 1}/${swipeCount}`
+            : `#${index} 楼`;
+    }
+
+    function showSelectionClinicPopover(snapshot, clientX, clientY) {
+        closeSelectionClinicPopover();
+        const sourceLabel = buildSourceLabelForFloorIndex(snapshot.index);
+        const popoverHtml = `
+            <div id="blai-selection-clinic-popover" class="blai-selection-clinic-popover" role="dialog" aria-label="病句框快捷操作">
+                <button type="button" class="blai-sel-clinic-btn is-primary" data-action="add">+ 加入病句框</button>
+                <button type="button" class="blai-sel-clinic-btn" data-action="dissect">去拆解</button>
+            </div>
+        `;
+        $('body').append(popoverHtml);
+        const $pop = $('#blai-selection-clinic-popover');
+        $pop.data('clinic-text', snapshot.text);
+        $pop.data('clinic-source', sourceLabel);
+
+        const popEl = $pop[0];
+        if (!popEl) return;
+        const vw = Math.max(document.documentElement?.clientWidth || 0, window.innerWidth || 360);
+        const vh = Math.max(document.documentElement?.clientHeight || 0, window.innerHeight || 640);
+        const popRect = popEl.getBoundingClientRect();
+        const baseX = Number.isFinite(clientX) && clientX > 0
+            ? clientX
+            : (snapshot.rect ? (snapshot.rect.left + snapshot.rect.width / 2) : vw / 2);
+        const baseTop = snapshot.rect ? snapshot.rect.top : (Number.isFinite(clientY) ? clientY : vh / 2);
+        const baseBottom = snapshot.rect ? snapshot.rect.bottom : baseTop;
+
+        const left = Math.min(Math.max(8, baseX - popRect.width / 2), Math.max(8, vw - popRect.width - 8));
+        let top = baseTop - popRect.height - 10;
+        if (top < 8) {
+            top = Math.min(vh - popRect.height - 8, baseBottom + 10);
+        }
+        popEl.style.left = `${Math.round(left)}px`;
+        popEl.style.top = `${Math.round(Math.max(8, top))}px`;
+    }
+
     $(document)
-        .off('click.blai-floor-collect-open', '.blai-floor-collect-sentence')
-        .on('click.blai-floor-collect-open', '.blai-floor-collect-sentence', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            const $btn = $(this);
-            const index = Number($btn.attr('data-index'));
-            const $body = $btn.closest('.blai-floor-badge-body');
-            if (!$body.length || !Number.isInteger(index) || index < 0) return;
+        .off('mousedown.blai-clinic-sel')
+        .on('mousedown.blai-clinic-sel', function(e) {
+            if ($(e.target).closest('#blai-selection-clinic-popover').length) return;
+            closeSelectionClinicPopover();
+            lastPointerDownDetail = Number(e.detail) || 1;
+            const clickedMesText = e.target?.closest?.('#chat .mes_text');
 
-            const $existingPanel = $body.find('.blai-floor-clinic-collector');
-            if ($existingPanel.length) {
-                $existingPanel.remove();
-                return;
+            if (lastPointerDownDetail === 1) {
+                if (armedSelection && clickedMesText && clickedMesText === armedSelection.mesTextEl) {
+                    // Preserve prior explicit selection across click #1 of a double-click (browser collapses selection on mousedown #1)
+                    pendingDblClickSelection = armedSelection;
+                    if (pendingClearTimer) clearTimeout(pendingClearTimer);
+                    pendingClearTimer = setTimeout(() => {
+                        pendingDblClickSelection = null;
+                        if (!readActiveMesTextSelection()) {
+                            armedSelection = null;
+                        }
+                    }, 650);
+                } else {
+                    armedSelection = null;
+                    pendingDblClickSelection = null;
+                }
             }
-
-            const { chat } = getAppContext();
-            const msg = Array.isArray(chat) ? chat[index] : null;
-            if (!msg) return;
-            const settings = getSettings();
-
-            // Check if user selected text inside the page right now
-            let selectedText = '';
-            try {
-                selectedText = String(globalThis.getSelection?.()?.toString() || '').trim();
-            } catch {
-                selectedText = '';
-            }
-
-            const swipeIdx = getMessageSwipeIndex(msg);
-            const swipeCount = Array.isArray(msg?.swipes) ? msg.swipes.length : 0;
-            const sourceLabel = swipeCount > 1 && swipeIdx >= 0
-                ? `#${index} 楼 · Swipe ${swipeIdx + 1}/${swipeCount}`
-                : `#${index} 楼`;
-
-            const candidates = extractFloorCandidateSentences(msg.mes, settings);
-            const chipsHtml = candidates.length > 0
-                ? `<div class="blai-floor-clinic-chips">
-                        <span class="blai-floor-clinic-chips-hint">点选本页句子快速填入（也可直接在下方粘贴/截取）：</span>
-                        <div class="blai-floor-clinic-chip-list">
-                            ${candidates.map((s) => `<button type="button" class="blai-floor-clinic-chip" data-sentence="${escapeHtml(s)}">${escapeHtml(s.length > 34 ? `${s.slice(0, 34)}…` : s)}</button>`).join('')}
-                        </div>
-                   </div>`
-                : '';
-
-            const collectorHtml = `
-                <div class="blai-floor-clinic-collector" data-index="${index}" data-source-label="${escapeHtml(sourceLabel)}">
-                    ${chipsHtml}
-                    <div class="blai-floor-clinic-input-row">
-                        <input type="text" class="blai-floor-clinic-input" value="${escapeHtml(selectedText)}" placeholder="点选上方句子，或粘贴本楼里觉得别扭的句子（存入后暂不改文）…" />
-                        <button type="button" class="blai-floor-hit-btn blai-floor-clinic-save">存入病句框</button>
-                        <button type="button" class="blai-floor-hit-btn blai-floor-clinic-goto">去病句框分析</button>
-                        <button type="button" class="blai-floor-hit-btn blai-floor-clinic-close">收起</button>
-                    </div>
-                    <div class="blai-floor-clinic-feedback" hidden></div>
-                </div>
-            `;
-            $body.find('.blai-floor-badge-toolbar').after(collectorHtml);
-            $body.find('.blai-floor-clinic-input')[0]?.focus();
         });
 
     $(document)
-        .off('click.blai-floor-clinic-chip', '.blai-floor-clinic-chip')
-        .on('click.blai-floor-clinic-chip', '.blai-floor-clinic-chip', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            const sentence = String($(this).attr('data-sentence') || '');
-            const $collector = $(this).closest('.blai-floor-clinic-collector');
-            $collector.find('.blai-floor-clinic-input').val(sentence).trigger('focus');
+        .off('mouseup.blai-clinic-sel keyup.blai-clinic-sel touchend.blai-clinic-sel')
+        .on('mouseup.blai-clinic-sel keyup.blai-clinic-sel touchend.blai-clinic-sel', function(e) {
+            if ($(e.target).closest('#blai-selection-clinic-popover').length) return;
+            // Never arm from the second click of a double-click (browser auto-selects single word on detail >= 2)
+            if (e.type === 'mouseup' && (Number(e.detail) || 1) >= 2) return;
+            setTimeout(() => {
+                if (lastPointerDownDetail >= 2) return;
+                const current = readActiveMesTextSelection();
+                if (current) {
+                    armedSelection = current;
+                }
+            }, 20);
         });
 
     $(document)
-        .off('click.blai-floor-clinic-save', '.blai-floor-clinic-save')
-        .on('click.blai-floor-clinic-save', '.blai-floor-clinic-save', function(e) {
+        .off('dblclick.blai-clinic-sel', '#chat .mes_text')
+        .on('dblclick.blai-clinic-sel', '#chat .mes_text', function(e) {
+            const candidate = (pendingDblClickSelection && pendingDblClickSelection.mesTextEl === this)
+                ? pendingDblClickSelection
+                : ((armedSelection && armedSelection.mesTextEl === this) ? armedSelection : null);
+            if (!candidate || !candidate.text || candidate.text.length < 2) {
+                return;
+            }
+            if (pendingClearTimer) {
+                clearTimeout(pendingClearTimer);
+                pendingClearTimer = null;
+            }
+            pendingDblClickSelection = null;
+            armedSelection = null;
+            showSelectionClinicPopover(candidate, e.clientX, e.clientY);
+        });
+
+    $(document)
+        .off('click.blai-clinic-sel-btn', '#blai-selection-clinic-popover .blai-sel-clinic-btn')
+        .on('click.blai-clinic-sel-btn', '#blai-selection-clinic-popover .blai-sel-clinic-btn', function(e) {
             e.preventDefault();
             e.stopPropagation();
-            const $collector = $(this).closest('.blai-floor-clinic-collector');
-            const val = String($collector.find('.blai-floor-clinic-input').val() || '').trim();
-            const sourceLabel = String($collector.attr('data-source-label') || '').trim();
-            const $fb = $collector.find('.blai-floor-clinic-feedback');
-            if (!val) {
-                $fb.text('请先点选或输入要记入病句框的句子').prop('hidden', false);
+            const $pop = $('#blai-selection-clinic-popover');
+            const text = String($pop.data('clinic-text') || '').trim();
+            const sourceLabel = String($pop.data('clinic-source') || '').trim();
+            const action = String($(this).attr('data-action') || 'add');
+            closeSelectionClinicPopover();
+            if (!text) return;
+
+            if (action === 'dissect') {
+                openClinicWorkspace(text);
                 return;
             }
             const settings = getSettings();
-            const res = addSentencesToInbox(settings, val, { sourceLabel, splitLines: false });
+            const res = addSentencesToInbox(settings, text, { sourceLabel, splitLines: false });
             saveSettings();
             syncClinicNavBadges(settings);
-            $collector.find('.blai-floor-clinic-input').val('');
-            const msgText = res.addedCount > 0
-                ? `✓ 已记入病句框（当前待归纳 ${res.pendingCount} 句，不立即改文）`
-                : `该句已在病句框待归纳列表中（共 ${res.pendingCount} 句）`;
-            $fb.text(msgText).prop('hidden', false);
+            showToast(res.addedCount > 0
+                ? `已记入病句框（待归纳 ${res.pendingCount} 句）`
+                : `该句已在病句框中（待归纳 ${res.pendingCount} 句）`);
         });
 
-    $(document)
-        .off('click.blai-floor-clinic-goto', '.blai-floor-clinic-goto')
-        .on('click.blai-floor-clinic-goto', '.blai-floor-clinic-goto', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            const $collector = $(this).closest('.blai-floor-clinic-collector');
-            const val = String($collector.find('.blai-floor-clinic-input').val() || '').trim();
-            openClinicWorkspace(val);
-        });
-
-    $(document)
-        .off('click.blai-floor-clinic-close', '.blai-floor-clinic-close')
-        .on('click.blai-floor-clinic-close', '.blai-floor-clinic-close', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            $(this).closest('.blai-floor-clinic-collector').remove();
+    $(window)
+        .off('scroll.blai-clinic-sel resize.blai-clinic-sel')
+        .on('scroll.blai-clinic-sel resize.blai-clinic-sel', () => {
+            closeSelectionClinicPopover();
         });
 }

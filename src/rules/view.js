@@ -7,7 +7,6 @@ import { getAppContext } from '../host/appContext.js';
 import { rulesUiState, markRulesUiDirty } from './state.js';
 import {
     getOperatorDisplayLabel,
-    hasAdvancedGovernance,
     isRuleActivationWarningEnabled,
     normalizeSubRuleGovernance,
     parseInputToWords,
@@ -48,6 +47,7 @@ function buildGovernanceBadgesHtml(sub = {}, badgeClass = 'blai-mapping-badge', 
     else if (gov.channel === 'display') items.push({ text: '仅正文', extra: '' });
     else if (gov.channel === 'monitor') items.push({ text: '软八股监测', extra: 'blai-gov-badge-monitor' });
     if (gov.operator === 'clause_surgery') items.push({ text: `≤${gov.maxClauseLen}字`, extra: '' });
+    if (gov.aiUpgrade) items.push({ text: '兼容AI', extra: '' });
     if (gov.densityGate.enabled) items.push({ text: `满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst}`, extra: '' });
     if (gov.skipDialogue) items.push({ text: '跳对白', extra: '' });
     if (gov.protectWords.length > 0) items.push({ text: `保护词×${gov.protectWords.length}`, extra: '' });
@@ -446,6 +446,7 @@ function getWorkbenchSubruleMetaParts(sub = {}) {
     if (gov.operator === 'clause_surgery') {
         parts.push(`≤${gov.maxClauseLen}字`);
     }
+    if (gov.aiUpgrade) parts.push('兼容AI');
     if (gov.densityGate.enabled) {
         parts.push(`满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst}`);
     }
@@ -710,6 +711,7 @@ export function renderTags() {
                             </span>
                         </button>
                         <button type="button" class="blai-wb-channel-btn ${channelCycle.className}" data-rule-index="${i}" data-subrule-index="${subIdx}" data-next-channel="${channelCycle.next}" title="${channelCycle.title}">${channelCycle.label}</button>
+                        <button type="button" class="blai-wb-row-del" data-rule-index="${i}" data-subrule-index="${subIdx}" title="删除此条规则" aria-label="删除此条规则"><i class="fas fa-trash-can" aria-hidden="true"></i></button>
                     </div>
                     ${clauseBarHtml}
                 </div>`;
@@ -764,6 +766,7 @@ export function renderTags() {
                         <button class="blai-card-add-subrule blai-home-card-menu" type="button" data-index="${i}" title="在此分组直接新增条目" aria-label="在此分组直接新增条目"><i class="fas fa-plus" aria-hidden="true"></i></button>
                         ${expandActionHtml}
                         <button class="blai-rule-edit blai-home-card-menu" type="button" data-index="${i}" title="编辑分组名与条目排序" aria-label="编辑分组名与条目排序"><i class="fas fa-sliders" aria-hidden="true"></i></button>
+                        <button class="blai-rule-del blai-home-card-menu blai-home-card-del" type="button" data-index="${i}" title="删除此分组" aria-label="删除此分组"><i class="fas fa-trash-can" aria-hidden="true"></i></button>
                     </div>
                 </header>
                 ${bodyHtml}
@@ -778,7 +781,7 @@ export function renderTags() {
 
     const totalSubRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules) ? rule.subRules.length : 0), 0);
     const aiRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules)
-        ? rule.subRules.filter((sub) => sub?.rewriteMode === 'ai' || sub?.operator === 'ai_rewrite').length
+        ? rule.subRules.filter((sub) => sub?.rewriteMode === 'ai' || sub?.operator === 'ai_rewrite' || sub?.aiUpgrade === true || sub?.governance?.aiUpgrade === true).length
         : 0), 0);
     $('#blai-rule-group-count').text(String(rules.length));
     $('#blai-subrule-total-count').text(String(totalSubRuleCount));
@@ -882,9 +885,13 @@ export function openSingleRuleModal(index, options = {}) {
         skipDialogue: true,
     });
 
+    $('#blai-subrule-edit-modal .blai-help-tip-box').remove();
+    $('#blai-subrule-edit-modal .blai-help-tip-btn').removeClass('is-open').attr('aria-expanded', 'false');
+
     $('#blai-modal-sub-mode').val(mode).data('current-mode', mode);
     $('#blai-modal-sub-operator').val(gov.operator);
     $('#blai-modal-sub-rewrite-mode').val(gov.operator === 'ai_rewrite' ? 'ai' : rewriteMode);
+    $('#blai-modal-sub-ai-upgrade').prop('checked', gov.aiUpgrade === true);
     $('#blai-modal-sub-target').val(tStr);
     setSingleRuleReplacementEditor(mode, replacements);
     $('#blai-modal-sub-remark').val(remark);
@@ -907,7 +914,20 @@ export function openSingleRuleModal(index, options = {}) {
     $('#blai-modal-sub-density-keep').val(gov.densityGate.keepFirst);
     $('#blai-modal-sub-density-inputs').prop('hidden', !gov.densityGate.enabled);
     $('#blai-modal-sub-protect-words').val(gov.protectWords.join(', '));
-    $('#blai-modal-sub-governance').prop('open', hasAdvancedGovernance(activeSub || {}));
+    const shouldOpenGovernanceDrawer = Boolean(activeSub) && (
+        (gov.channel !== 'both' && gov.operator !== 'monitor_only')
+        || gov.protectWords.length > 0
+        || gov.densityGate.enabled
+    );
+    $('#blai-modal-sub-governance').prop('open', shouldOpenGovernanceDrawer);
+
+    const canDelete = index >= 0 && Boolean(rulesUiState.currentEditingSubrules[index]);
+    $('#blai-modal-sub-delete').prop('hidden', !canDelete);
+    if (typeof options.sampleText === 'string') {
+        $('#blai-modal-sub-preview-input').val(options.sampleText);
+    } else if (options.keepPreviewSample !== true) {
+        $('#blai-modal-sub-preview-input').val('');
+    }
 
     $('#blai-modal-sub-mode').trigger('change');
     $('#blai-modal-sub-operator').trigger('change');

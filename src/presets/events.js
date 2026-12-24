@@ -11,7 +11,7 @@ import { deepClone } from './model.js';
 import { normalizeRuleActivationSafety } from '../rules/model.js';
 import { buildPresetEntry, getCurrentPresetAiRewriteSettings, normalizeImportedRulesPayload, normalizePresetAiRewriteSettings } from './model.js';
 import { getPresetBindingUsage } from './bindings.js';
-import { applyCharacterPresetBinding, applyPresetByName, hasActivePresetUnsavedChanges } from './application.js';
+import { applyCharacterPresetBinding, applyPresetByName, describeActivePresetUnsavedChanges, hasActivePresetUnsavedChanges } from './application.js';
 import { refreshCharacterBindingUI, updateToolbarUI } from './view.js';
 import { renderTags } from '../rules/view.js';
 import { reconcileTrackedChatFloors } from '../chat/cleanse.js';
@@ -300,7 +300,9 @@ export function bindPresetEvents() {
         const newPreset = $(this).val();
 
         if (oldPreset && newPreset !== oldPreset && hasActivePresetUnsavedChanges()) {
-            if (confirm(`预设 "${oldPreset}" 有未保存的规则改动，是否在切换前保存？\n点击【确定】保存，点击【取消】放弃改动。`)) {
+            const diffDetail = describeActivePresetUnsavedChanges();
+            const detailLine = diffDetail ? `\n变动项：${diffDetail}` : '';
+            if (confirm(`预设 "${oldPreset}" 有未保存的实际改动：${detailLine}\n\n是否在切换前保存？点击【确定】保存，点击【取消】放弃改动。`)) {
                 settings.presets[oldPreset] = buildCurrentPresetEntry(settings.rules);
                 saveSettingsDebounced();
             }

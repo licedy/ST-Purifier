@@ -791,7 +791,10 @@ function buildAiRewriteCandidate(payload, options = {}) {
         })
         : rawRuleMatches;
 
-    const crossFloorMatches = !isAutomatic
+    const shouldIncludeCrossFloor = isAutomatic
+        ? settings?.crossFloorRadarEnabled === true
+        : settings?.crossFloorRadarEnabled !== false;
+    const crossFloorMatches = shouldIncludeCrossFloor
         ? collectCrossFloorAiMatches(sourceText, chat, index, settings, taskSettings.aiSettings, {
             ignoredFingerprints,
         })

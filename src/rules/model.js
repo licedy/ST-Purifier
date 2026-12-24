@@ -174,14 +174,23 @@ export function normalizeSubRuleGovernance(sub = {}) {
     const obfuscateMode = normalizeObfuscateMode(source.obfuscateMode);
     const obfuscateSeparator = normalizeObfuscateSeparator(source.obfuscateSeparator);
 
+    const effectiveOperator = explicitOperator || inferredOperator;
+    const supportsAiUpgrade = effectiveOperator === 'word_delete'
+        || effectiveOperator === 'hash_pool'
+        || effectiveOperator === 'clause_surgery'
+        || effectiveOperator === 'pattern_unwrap';
+    const rawAiUpgrade = source.aiUpgrade ?? source.governance?.aiUpgrade;
+    const aiUpgrade = supportsAiUpgrade && rawAiUpgrade === true && channel !== 'prompt' && channel !== 'monitor';
+
     return {
-        operator: explicitOperator || inferredOperator,
+        operator: effectiveOperator,
         explicitOperator,
         channel,
         pickStrategy,
         skipDialogue,
         clauseSurgery,
         protectWords,
+        aiUpgrade,
         densityGate: {
             enabled: gateEnabled,
             minFloorHits,
@@ -230,6 +239,9 @@ export function applyGovernanceToSubRule(sub, rawGovernance = {}) {
     if (gov.clauseSurgery) sub.clauseSurgery = true;
     else delete sub.clauseSurgery;
 
+    if (gov.aiUpgrade) sub.aiUpgrade = true;
+    else delete sub.aiUpgrade;
+
     if (gov.protectWords.length > 0) sub.protectWords = gov.protectWords;
     else delete sub.protectWords;
 
@@ -260,9 +272,7 @@ export function applyGovernanceToSubRule(sub, rawGovernance = {}) {
 
     if (sub.operator === 'obfuscate') {
         sub.obfuscateMode = gov.obfuscateMode;
-        if (gov.obfuscateMode === 'separator_dot' && gov.obfuscateSeparator !== DEFAULT_OBFUSCATE_SEPARATOR) {
-            sub.obfuscateSeparator = gov.obfuscateSeparator;
-        } else if (gov.obfuscateMode === 'separator_dot') {
+        if (gov.obfuscateMode === 'separator_dot') {
             sub.obfuscateSeparator = gov.obfuscateSeparator;
         } else {
             delete sub.obfuscateSeparator;
@@ -274,3 +284,79 @@ export function applyGovernanceToSubRule(sub, rawGovernance = {}) {
 
     return sub;
 }
+
+export function canonicalizeSubRuleForComparison(sub = {}) {
+    const source = sub && typeof sub === 'object' ? sub : {};
+    const gov = normalizeSubRuleGovernance(source);
+    const mode = source.mode === 'regex' || source.mode === 'simple' ? source.mode : 'text';
+    const rewriteMode = gov.operator === 'ai_rewrite' || source.rewriteMode === 'ai' ? 'ai' : 'program';
+    const targets = Array.isArray(source.targets)
+        ? source.targets.map((item) => String(item ?? '').trim()).filter(Boolean)
+        : [];
+    const usesReplacements = gov.operator === 'hash_pool'
+        || gov.operator === 'pattern_unwrap'
+        || gov.operator === 'ai_rewrite';
+    const replacements = usesReplacements && Array.isArray(source.replacements)
+        ? source.replacements.map((item) => String(item ?? '').replace(/\r/g, ''))
+        : [];
+    const usesAiPrompt = rewriteMode === 'ai' || gov.channel === 'monitor' || gov.aiUpgrade === true;
+
+    return {
+        enabled: source.enabled !== false,
+        mode,
+        rewriteMode,
+        operator: gov.operator,
+        channel: gov.channel,
+        aiUpgrade: gov.aiUpgrade === true,
+        remark: String(source.remark ?? '').trim(),
+        targets,
+        replacements,
+        aiPromptTemplate: usesAiPrompt ? String(source.aiPromptTemplate ?? '').trim() : '',
+        pickStrategy: gov.operator === 'hash_pool' ? gov.pickStrategy : 'random',
+        skipDialogue: gov.skipDialogue === true,
+        clauseSurgery: (gov.operator === 'word_delete' || gov.operator === 'clause_surgery') ? gov.clauseSurgery === true : false,
+        protectWords: gov.protectWords,
+        densityGate: gov.densityGate.enabled
+            ? {
+                enabled: true,
+                minFloorHits: gov.densityGate.minFloorHits,
+                keepFirst: gov.densityGate.keepFirst,
+            }
+            : { enabled: false },
+        clauseConfig: gov.operator === 'clause_surgery'
+            ? {
+                maxClauseLen: gov.maxClauseLen,
+                guardChars: gov.guardChars,
+                skeletons: gov.skeletons.map((sk) => ({
+                    spec: String(sk.spec || '').trim(),
+                    enabled: sk.enabled !== false,
+                })),
+            }
+            : null,
+        obfuscateConfig: gov.operator === 'obfuscate'
+            ? {
+                mode: gov.obfuscateMode,
+                separator: gov.obfuscateMode === 'separator_dot' ? gov.obfuscateSeparator : DEFAULT_OBFUSCATE_SEPARATOR,
+            }
+            : null,
+    };
+}
+
+export function canonicalizeRuleForComparison(rule = {}) {
+    const source = rule && typeof rule === 'object' ? rule : {};
+    const warning = getRuleActivationWarning(source);
+    const warningEnabled = warning !== '' && source.activationWarningEnabled === true;
+    const defaultEnabled = warningEnabled ? false : true;
+    const enabled = source.enabled === undefined ? defaultEnabled : source.enabled !== false;
+    const subRules = Array.isArray(source.subRules)
+        ? source.subRules.filter(Boolean).map(canonicalizeSubRuleForComparison)
+        : [];
+    return {
+        name: String(source.name ?? '').trim(),
+        enabled,
+        activationWarning: warning,
+        activationWarningEnabled: warningEnabled,
+        subRules,
+    };
+}
+

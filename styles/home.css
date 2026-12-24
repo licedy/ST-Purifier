@@ -1206,6 +1206,156 @@
     text-align: center !important;
 }
 
+#blai-subrule-edit-modal [hidden] {
+    display: none !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-mode-row,
+#blai-subrule-edit-modal .blai-field-label-row,
+#blai-subrule-edit-modal .blai-subrule-inline-opt {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+}
+
+#blai-subrule-edit-modal .blai-field-label-row {
+    margin-bottom: 5px !important;
+}
+
+#blai-subrule-edit-modal .blai-field-label-row .blai-field-label {
+    margin-bottom: 0 !important;
+}
+
+#blai-subrule-edit-modal #blai-modal-sub-ai-upgrade-wrap {
+    margin-top: 8px !important;
+}
+
+#blai-subrule-edit-modal .blai-help-tip-btn {
+    flex: 0 0 auto !important;
+    width: 18px !important;
+    min-width: 18px !important;
+    height: 18px !important;
+    min-height: 18px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 50% !important;
+    border: 1px solid color-mix(in srgb, var(--text-secondary) 45%, var(--border-color)) !important;
+    background: transparent !important;
+    color: var(--text-secondary) !important;
+    font: inherit !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 700 !important;
+    line-height: 1 !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease !important;
+}
+
+#blai-subrule-edit-modal .blai-help-tip-btn:hover,
+#blai-subrule-edit-modal .blai-help-tip-btn.is-open {
+    border-color: var(--accent-color) !important;
+    background: color-mix(in srgb, var(--accent-color) 14%, var(--bg-surface)) !important;
+    color: var(--accent-color) !important;
+}
+
+#blai-subrule-edit-modal .blai-help-tip-box {
+    margin: 4px 0 6px !important;
+    padding: 7px 10px !important;
+    border-radius: 8px !important;
+    border: 1px solid color-mix(in srgb, var(--accent-color) 30%, var(--border-color)) !important;
+    background: color-mix(in srgb, var(--accent-color) 7%, var(--bg-surface)) !important;
+    color: var(--text-secondary) !important;
+    font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.45 !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-live-preview {
+    margin: 2px 0 6px !important;
+    padding: 10px 12px !important;
+    border: 1px solid var(--border-color) !important;
+    border-radius: 10px !important;
+    background: color-mix(in srgb, var(--bg-surface) 95%, var(--text-main) 3%) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 7px !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-live-preview .blai-field-label {
+    margin-bottom: 0 !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-preview-output {
+    min-height: 22px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 3px !important;
+    font-size: calc(12.5px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.45 !important;
+    word-break: break-word !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-preview-result {
+    color: var(--text-main) !important;
+    font-weight: 500 !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-preview-result.is-changed {
+    color: var(--accent-color) !important;
+    font-weight: 640 !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-preview-result.is-deleted {
+    color: var(--text-secondary) !important;
+    font-style: italic !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-preview-meta,
+#blai-subrule-edit-modal .blai-subrule-preview-placeholder,
+#blai-subrule-edit-modal .blai-subrule-preview-note {
+    color: var(--text-secondary) !important;
+    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.38 !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-preview-note.is-warn {
+    color: var(--status-danger, #d9534f) !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-footer {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-footer-save {
+    flex: 1 1 auto !important;
+    width: auto !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-footer-delete {
+    flex: 0 0 auto !important;
+    min-width: 82px !important;
+    min-height: 50px !important;
+    padding: 0 14px !important;
+    border-radius: 10px !important;
+    border: 1px solid color-mix(in srgb, var(--status-danger, #d9534f) 38%, var(--border-color)) !important;
+    background: transparent !important;
+    color: var(--status-danger, #d9534f) !important;
+    font-size: calc(14px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 700 !important;
+    box-shadow: none !important;
+    cursor: pointer !important;
+}
+
+#blai-subrule-edit-modal .blai-subrule-footer-delete:hover {
+    background: color-mix(in srgb, var(--status-danger, #d9534f) 10%, var(--bg-surface)) !important;
+    border-color: color-mix(in srgb, var(--status-danger, #d9534f) 65%, var(--border-color)) !important;
+}
+
 .blai-gov-badge-prompt {
     background: color-mix(in srgb, #6b7fd7 18%, transparent) !important;
     color: color-mix(in srgb, var(--text-main) 28%, #5b70cc) !important;
@@ -1944,13 +2094,40 @@
     border-top: 1px solid color-mix(in srgb, var(--border-color) 68%, transparent);
 }
 
+#blai-purifier-popup .blai-home-card-del:hover {
+    background: color-mix(in srgb, var(--status-danger, #d9534f) 12%, var(--bg-surface));
+    color: var(--status-danger, #d9534f);
+}
+
 #blai-purifier-popup .blai-wb-row {
     min-width: 0;
     padding: 7px 0;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+}
+
+#blai-purifier-popup .blai-wb-row-del {
+    flex: 0 0 auto;
+    width: 26px;
+    min-width: 26px;
+    height: 26px;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: color-mix(in srgb, var(--text-secondary) 72%, transparent);
+    font-size: calc(11.5px * var(--blai-ui-font-scale, 1));
+    cursor: pointer;
+    transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+#blai-purifier-popup .blai-wb-row-del:hover {
+    background: color-mix(in srgb, var(--status-danger, #d9534f) 12%, var(--bg-surface));
+    color: var(--status-danger, #d9534f);
 }
 
 #blai-purifier-popup .blai-wb-row + .blai-wb-row {

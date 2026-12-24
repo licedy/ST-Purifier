@@ -16,11 +16,57 @@ import { getPresetForCharacter } from './bindings.js';
 import { refreshCharacterBindingUI, updateToolbarUI } from './view.js';
 import { reconcileTrackedChatFloors } from '../chat/cleanse.js';
 
-function normalizeRulesForPresetComparison(rules) {
-    return (Array.isArray(rules) ? rules : []).map((rule) => {
-        const normalized = deepClone(rule || {});
-        return normalized;
+import { canonicalizeRuleForComparison } from '../rules/model.js';
+
+export function normalizeRulesForPresetComparison(rules) {
+    return (Array.isArray(rules) ? rules : []).filter(Boolean).map(canonicalizeRuleForComparison);
+}
+
+export function describePresetContentChanges(currentRules, savedPresetEntry) {
+    const current = normalizeRulesForPresetComparison(currentRules);
+    const saved = normalizeRulesForPresetComparison(getPresetRules(savedPresetEntry));
+    if (JSON.stringify(current) === JSON.stringify(saved)) return [];
+
+    const reasons = [];
+    const savedByName = new Map();
+    saved.forEach((r, idx) => {
+        const key = `${r.name}#${idx}`;
+        savedByName.set(r.name && !savedByName.has(r.name) ? r.name : key, r);
     });
+    const currentNames = new Set();
+
+    current.forEach((curRule, idx) => {
+        const key = curRule.name && savedByName.has(curRule.name) ? curRule.name : `${curRule.name}#${idx}`;
+        currentNames.add(key);
+        const oldRule = savedByName.get(key);
+        const label = curRule.name || `合集 ${idx + 1}`;
+        if (!oldRule) {
+            reasons.push(`新增分组「${label}」`);
+            return;
+        }
+        if (curRule.enabled !== oldRule.enabled) {
+            reasons.push(`${curRule.enabled ? '启用' : '停用'}了「${label}」`);
+        }
+        if (JSON.stringify(curRule.subRules) !== JSON.stringify(oldRule.subRules)) {
+            if (curRule.subRules.length !== oldRule.subRules.length) {
+                const delta = curRule.subRules.length - oldRule.subRules.length;
+                reasons.push(`「${label}」${delta > 0 ? `新增 ${delta}` : `删除 ${Math.abs(delta)}`} 条规则`);
+            } else {
+                reasons.push(`修改了「${label}」`);
+            }
+        }
+    });
+
+    for (const [key, oldRule] of savedByName.entries()) {
+        if (!currentNames.has(key)) {
+            reasons.push(`删除分组「${oldRule.name || '未命名'}」`);
+        }
+    }
+
+    if (reasons.length === 0 && current.length === saved.length) {
+        reasons.push('调整了规则分组排序');
+    }
+    return reasons;
 }
 
 function hasPresetContentChanges(currentRules, savedPresetEntry) {
@@ -31,9 +77,20 @@ function hasPresetContentChanges(currentRules, savedPresetEntry) {
 export function hasActivePresetUnsavedChanges() {
     const { extension_settings } = getAppContext();
     const settings = extension_settings[extensionName];
-    const active = settings.activePreset;
-    if (!active) return false;
+    const active = settings?.activePreset;
+    if (!active || !settings?.presets?.[active]) return false;
     return hasPresetContentChanges(settings.rules || [], settings.presets[active] || []);
+}
+
+export function describeActivePresetUnsavedChanges() {
+    const { extension_settings } = getAppContext();
+    const settings = extension_settings[extensionName];
+    const active = settings?.activePreset;
+    if (!active || !settings?.presets?.[active]) return '';
+    const list = describePresetContentChanges(settings.rules || [], settings.presets[active] || []);
+    if (list.length === 0) return '';
+    const head = list.slice(0, 3).join('、');
+    return list.length > 3 ? `${head} 等 ${list.length} 项` : head;
 }
 
 export function applyPresetByName(name, options = {}) {

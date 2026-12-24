@@ -1382,6 +1382,15 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
     return { text: output, ranges: trackedRanges, valid, hits: collectedHits };
 }
 
+function parseRuleCoordinatesFromKey(ruleKey) {
+    const m = /^(\d+):(\d+):/.exec(String(ruleKey || ''));
+    if (!m) return { ruleIndex: -1, subRuleIndex: -1 };
+    return {
+        ruleIndex: Number.parseInt(m[1], 10),
+        subRuleIndex: Number.parseInt(m[2], 10),
+    };
+}
+
 /**
  * Evaluates a floor's clean baseline text against active display governance rules and returns both
  * the purified output text and the structured per-hit inspection list for `#N 楼净化明细`.
@@ -1414,7 +1423,18 @@ export function inspectScopedFloorGovernance(baselineText, scopeSettings = null,
             collectHits: true,
         },
     );
-    const hits = Array.isArray(res.hits) ? res.hits : [];
+    const rawHits = Array.isArray(res.hits) ? res.hits : [];
+    const hits = rawHits.map((item) => {
+        if (Number.isInteger(item.ruleIndex) && Number.isInteger(item.subRuleIndex)) {
+            return item;
+        }
+        const coords = parseRuleCoordinatesFromKey(item.ruleKey);
+        return {
+            ...item,
+            ruleIndex: coords.ruleIndex,
+            subRuleIndex: coords.subRuleIndex,
+        };
+    });
     return {
         text: res.text,
         hits,
@@ -1422,3 +1442,116 @@ export function inspectScopedFloorGovernance(baselineText, scopeSettings = null,
         ignoredHits: hits.filter((item) => item.isIgnored),
     };
 }
+
+/**
+ * Runs a single draft subRule on a user-supplied sample sentence for live UI preview.
+ * Returns transformed output plus concise status notes when a hit is skipped by dialogue/density/AI-only mode.
+ * @param {string} sampleText
+ * @param {object} draftSubRule
+ * @param {object} [baseSettings={}]
+ * @returns {{ outputText: string, changed: boolean, hitCount: number, statusNote: string }}
+ */
+export function previewSingleSubRuleOnSample(sampleText, draftSubRule, baseSettings = {}) {
+    const input = String(sampleText ?? '');
+    if (!input.trim()) {
+        return { outputText: '', changed: false, hitCount: 0, statusNote: '输入一句话即可实时查看当前规则处理后的结果。' };
+    }
+    const sub = draftSubRule && typeof draftSubRule === 'object' ? { ...draftSubRule, enabled: true } : null;
+    if (!sub) {
+        return { outputText: input, changed: false, hitCount: 0, statusNote: '' };
+    }
+    const gov = normalizeSubRuleGovernance(sub);
+    const hasTargets = Array.isArray(sub.targets) && sub.targets.some((t) => String(t || '').trim());
+    const hasSkeletons = gov.operator === 'clause_surgery' && Array.isArray(gov.skeletons) && gov.skeletons.some((sk) => sk && sk.enabled !== false);
+    if (!hasTargets && !hasSkeletons) {
+        return { outputText: input, changed: false, hitCount: 0, statusNote: '尚未填写查找内容。' };
+    }
+
+    const previewSettings = {
+        ...baseSettings,
+        rules: [{ name: '预览', enabled: true, subRules: [sub] }],
+        punctuationGovernanceEnabled: false,
+        cjkPunctuationNormalizeEnabled: false,
+    };
+    const useZhVariantCompat = previewSettings.zhVariantCompatEnabled === true && isZhDictionaryReady(previewSettings);
+    const zhVariantOptions = getZhVariantCompatOptions(previewSettings);
+
+    const singleSentenceScopeSettings = {
+        ...previewSettings,
+        twoLevelScopeMigrated: true,
+        targetScopeTags: [],
+        xmlTag: '',
+        outerScopeMode: 'whole_message',
+    };
+
+    if (gov.operator === 'ai_rewrite' || gov.operator === 'monitor_only') {
+        const probeSub = {
+            ...sub,
+            rewriteMode: 'program',
+            operator: 'word_delete',
+            channel: 'both',
+            clauseSurgery: false,
+        };
+        const probeCompiled = compileProcessors([{ name: '预览', enabled: true, subRules: [probeSub] }], {
+            channel: 'display',
+            useZhVariantCompat,
+            zhVariantOptions,
+        });
+        const probeRes = applyScopedCompiledReplacementsWithTrackedRanges(
+            input,
+            probeCompiled.dataProcessors,
+            singleSentenceScopeSettings,
+            [],
+            { channel: 'display', collectHits: true, wholeText: true, skipPunctuationGovernance: true },
+        );
+        const hits = Array.isArray(probeRes.hits) ? probeRes.hits : [];
+        if (hits.length === 0) {
+            return { outputText: input, changed: false, hitCount: 0, statusNote: '未命中当前句子（或被引号对白 / 保护词 / 频次门槛跳过）。' };
+        }
+        const matchedList = [...new Set(hits.map((h) => `「${h.matchedText}」`))].join('、');
+        const note = gov.operator === 'ai_rewrite'
+            ? `已命中 ${matchedList}；本地不直接删改，触发副 API 时整句交给模型重写。`
+            : `已命中 ${matchedList}；正文保持原样，仅在楼层卡片中标出提醒（点 AI 润色时一并改写）。`;
+        return { outputText: input, changed: false, hitCount: hits.length, statusNote: note };
+    }
+
+    const targetChannel = gov.channel === 'prompt' ? 'prompt' : 'display';
+    const compiled = compileProcessors(previewSettings.rules, {
+        channel: targetChannel,
+        useZhVariantCompat,
+        zhVariantOptions,
+    });
+    const res = applyScopedCompiledReplacementsWithTrackedRanges(
+        input,
+        compiled.dataProcessors,
+        singleSentenceScopeSettings,
+        [],
+        {
+            channel: targetChannel,
+            collectHits: true,
+            wholeText: true,
+            skipPunctuationGovernance: true,
+            hashSeed: 'live-preview-sample',
+        },
+    );
+    const hits = Array.isArray(res.hits) ? res.hits : [];
+    let statusNote = '';
+    if (hits.length === 0) {
+        if (gov.densityGate?.enabled && gov.densityGate.minFloorHits > 1) {
+            statusNote = `未触发（当前开启了同楼至少 ${gov.densityGate.minFloorHits} 次门槛，单句出现次数不足或未命中）。`;
+        } else {
+            statusNote = '未命中当前句子（或被引号对白 / 保护词跳过）。';
+        }
+    } else {
+        const channelPrefix = gov.channel === 'prompt' ? '【仅上下文生效，正文显示不变】' : '';
+        const aiSuffix = gov.aiUpgrade ? '（开启副 API 改写时将优先整句自然重写，未开时按上方结果兜底）' : '';
+        statusNote = `${channelPrefix}命中 ${hits.length} 处${aiSuffix}`;
+    }
+    return {
+        outputText: res.text,
+        changed: res.text !== input,
+        hitCount: hits.length,
+        statusNote,
+    };
+}
+

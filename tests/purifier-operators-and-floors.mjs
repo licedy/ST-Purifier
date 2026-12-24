@@ -15,8 +15,11 @@ import {
     applyScopedCompiledReplacements,
     compileProcessors,
     inspectScopedFloorGovernance,
+    previewSingleSubRuleOnSample,
 } from '../src/rules/engine.js';
-import { inferSubRuleOperator } from '../src/rules/model.js';
+import { applyGovernanceToSubRule, inferSubRuleOperator } from '../src/rules/model.js';
+import { describePresetContentChanges } from '../src/presets/application.js';
+import { buildPresetEntry } from '../src/presets/model.js';
 import { collectAiMatches, collectCrossFloorAiMatches } from '../src/aiRewrite/matching.js';
 import { computeFloorDiagnosticSummary } from '../src/governance/floorBadge.js';
 import { scanCrossFloorRepeats } from '../src/governance/crossFloorRadar.js';
@@ -476,3 +479,155 @@ test('Multi-swipe isolation: independent Swipe X/Y summaries, per-swipe pins, an
     assert.equal(msg.swipes[1], swipe1Raw);
     assert.equal(msg.swipes[0], swipe0Raw);
 });
+
+test('v1.3.0: Semantic preset change detection eliminates false alarms on revert and lists concrete change items', () => {
+    const savedRules = [
+        {
+            name: '程度副词瘦身',
+            subRules: [
+                { mode: 'text', targets: ['不自觉地', '稍微'], replacements: [''], skipDialogue: true },
+            ],
+        },
+    ];
+    const presetEntry = buildPresetEntry(savedRules, {});
+
+    // Toggling off then back on, plus explicit default properties (enabled: true, rewriteMode: 'program', operator: 'word_delete'), causes ZERO false alarm
+    const workingRules = structuredClone(savedRules);
+    workingRules[0].enabled = false;
+    assert.deepEqual(describePresetContentChanges(workingRules, presetEntry), ['停用了「程度副词瘦身」']);
+
+    workingRules[0].enabled = true;
+    workingRules[0].subRules[0].enabled = true;
+    workingRules[0].subRules[0].rewriteMode = 'program';
+    workingRules[0].subRules[0].operator = 'word_delete';
+    workingRules[0].subRules[0].isEditing = false;
+    assert.deepEqual(describePresetContentChanges(workingRules, presetEntry), []);
+
+    // Real mutation produces concise human-readable reason
+    workingRules[0].subRules[0].targets.push('莫名地');
+    assert.deepEqual(describePresetContentChanges(workingRules, presetEntry), ['修改了「程度副词瘦身」']);
+});
+
+test('v1.3.0: Hybrid aiUpgrade rules execute local program fallback immediately AND match on originalMes when AI rewrite runs', () => {
+    const hybridSub = {
+        mode: 'text',
+        rewriteMode: 'program',
+        targets: ['不自觉地'],
+        replacements: [''],
+        aiPromptTemplate: '改写为具体动作细节',
+        enabled: true,
+    };
+    applyGovernanceToSubRule(hybridSub, {
+        operator: 'word_delete',
+        channel: 'both',
+        skipDialogue: true,
+        clauseSurgery: true,
+        aiUpgrade: true,
+    });
+    const rules = [{ name: '混合算子组', enabled: true, subRules: [hybridSub] }];
+    const settings = { ...baseScopeSettings, rules, aiRewrite: { xmlScopeTag: 'context' } };
+
+    // 1. When AI rewrite is off, local program pass purifies immediately
+    const { dataProcessors } = compileProcessors(rules, { channel: 'display' });
+    const raw = '<context>他不自觉地退后了半步。</context>';
+    assert.equal(
+        applyScopedCompiledReplacements(raw, dataProcessors, settings),
+        '<context>他退后了半步。</context>',
+    );
+
+    // 2. When AI rewrite runs against originalMes, collectAiMatches collects the hybrid rule with handledByProgramPass: true
+    const aiMatches = collectAiMatches(raw, settings, settings.aiRewrite, { includeMonitor: false });
+    assert.equal(aiMatches.length, 1);
+    assert.equal(aiMatches[0].matchedText, '不自觉地');
+    assert.equal(aiMatches[0].handledByProgramPass, true);
+    assert.equal(aiMatches[0].aiPromptTemplate, '改写为具体动作细节');
+});
+
+test('v1.3.0: Cross-floor motif repeat elastically relocates onto originalMes across local word_delete gaps without spanning clause boundaries', () => {
+    const settings = {
+        ...baseScopeSettings,
+        crossFloorRadarEnabled: true,
+        aiRewrite: { xmlScopeTag: 'context' },
+        rules: [
+            {
+                name: '副词删减',
+                enabled: true,
+                subRules: [
+                    {
+                        operator: 'word_delete',
+                        mode: 'text',
+                        rewriteMode: 'program',
+                        enabled: true,
+                        targets: ['稍微'],
+                        replacements: [''],
+                    },
+                ],
+            },
+        ],
+    };
+
+    const prevMes = '<context>灯光暗下，他的拇指重新开始揉着眉心。</context>';
+    const currentOriginalMes = '<context>沉默片刻，他的拇指稍微重新开始揉着眉心。</context>';
+    const currentPurifiedMes = '<context>沉默片刻，他的拇指重新开始揉着眉心。</context>';
+
+    const chat = [
+        { is_user: false, mes: prevMes },
+        { is_user: true, mes: '继续' },
+        {
+            is_user: false,
+            mes: currentPurifiedMes,
+            extra: { st_purifier: { originalMes: currentOriginalMes } },
+        },
+    ];
+
+    // Even though sourceText is currentOriginalMes (which contains "稍微" in the middle), elastic intra-clause matching relocates the motif cleanly!
+    const matches = collectCrossFloorAiMatches(currentOriginalMes, chat, 2, settings, settings.aiRewrite);
+    assert.ok(matches.length >= 1);
+    assert.ok(matches.some((m) => m.matchedText.includes('他的拇指稍微重新开始揉')));
+    assert.ok(matches.every((m) => !/[，。！？]/.test(m.matchedText)), 'elastic motif span must never cross clause delimiters');
+});
+
+test('v1.3.0: Floor inspection & radar expose (ruleIndex, subRuleIndex) jump coordinates and previewSingleSubRuleOnSample runs live single-sentence preview', () => {
+    const rules = [
+        {
+            name: '第一组',
+            enabled: true,
+            subRules: [
+                { operator: 'word_delete', mode: 'text', targets: ['微不可察地'], replacements: [''], enabled: true },
+                { operator: 'hash_pool', mode: 'text', targets: ['那儿'], replacements: ['那里'], enabled: true },
+            ],
+        },
+        {
+            name: '第二组监测',
+            enabled: true,
+            subRules: [
+                { operator: 'monitor_only', mode: 'text', targets: ['指缝'], replacements: [], enabled: true },
+            ],
+        },
+    ];
+    const settings = { ...baseScopeSettings, rules };
+    const sample = '<context>他站在那儿，指缝漏下月光。</context>';
+
+    const inspection = inspectScopedFloorGovernance(sample, settings, { channel: 'display', hashSeed: 'jump-test' });
+    assert.equal(inspection.hits.length, 1);
+    assert.equal(inspection.hits[0].ruleIndex, 0);
+    assert.equal(inspection.hits[0].subRuleIndex, 1);
+
+    const radar = scanGovernanceRadar(inspection.text, settings);
+    const monitorHit = radar.items.find((it) => it.matchedText === '指缝');
+    assert.ok(monitorHit);
+    assert.equal(monitorHit.ruleIndex, 1);
+    assert.equal(monitorHit.subRuleIndex, 0);
+
+    // Live single-sentence modal preview
+    const liveDel = previewSingleSubRuleOnSample('他微不可察地叹了口气。', rules[0].subRules[0], settings);
+    assert.equal(liveDel.changed, true);
+    assert.equal(liveDel.outputText, '他叹了口气。');
+    assert.equal(liveDel.hitCount, 1);
+
+    const liveMon = previewSingleSubRuleOnSample('月光从指缝漏下。', rules[1].subRules[0], settings);
+    assert.equal(liveMon.changed, false);
+    assert.equal(liveMon.hitCount, 1);
+    assert.ok(liveMon.statusNote.includes('指缝'));
+});
+

@@ -20,11 +20,13 @@ import {
     parseProtectWordsInput,
 } from './model.js';
 import { DEFAULT_PURIFIER_PRESET_NAME, buildFlavorWorkshopRulePack, mergeFlavorWorkshopRulePack } from '../governance/flavorPresets.js';
+import { previewSingleSubRuleOnSample } from './engine.js';
 import { validateRegexTargetInput } from './regex.js';
 import { applyPresetByName } from '../presets/application.js';
 import { markPresetsUiDirty } from '../presets/state.js';
 import { updateToolbarUI } from '../presets/view.js';
 import { buildPresetEntry, deepClone, getCurrentPresetAiRewriteSettings, getPresetAiRewriteSettings, getPresetRules } from '../presets/model.js';
+import { safeHtml } from '../ui/html.js';
 import { showRiskConfirmModal, showRiskInfoModal, showToast } from '../ui/notifications.js';
 import {
     clearRuleSearchEditFlow,
@@ -196,11 +198,32 @@ function isWorkbenchDirectSubruleFlow() {
     return rulesUiState.searchEditFlow.active === true && rulesUiState.searchEditFlow.returnMode === 'workbench';
 }
 
+function isFloorDirectSubruleFlow() {
+    return rulesUiState.searchEditFlow.active === true && rulesUiState.searchEditFlow.returnMode === 'floor';
+}
+
+function isDirectSubruleSaveFlow() {
+    return isSearchDirectSubruleFlow()
+        || isRelatedDirectSubruleFlow()
+        || isWorkbenchDirectSubruleFlow()
+        || isFloorDirectSubruleFlow();
+}
+
 function openRuleEditTarget(ruleIndex, subRuleIndex, returnMode) {
     openEditModal(ruleIndex, { source: 'search', returnMode, subRuleIndex });
     if (returnMode !== 'group') {
         openSingleRuleModal(subRuleIndex, { hideEditModal: true });
     }
+}
+
+export function openSubRuleEditorFromFloor(ruleIndex, subRuleIndex) {
+    const { extension_settings } = getAppContext();
+    const rules = extension_settings?.[extensionName]?.rules || [];
+    if (!Number.isInteger(ruleIndex) || ruleIndex < 0 || ruleIndex >= rules.length) return false;
+    const subRules = Array.isArray(rules[ruleIndex]?.subRules) ? rules[ruleIndex].subRules : [];
+    if (!Number.isInteger(subRuleIndex) || subRuleIndex < 0 || subRuleIndex >= subRules.length) return false;
+    openRuleEditTarget(ruleIndex, subRuleIndex, 'floor');
+    return true;
 }
 
 function resetRuleSearchQueryState() {
@@ -291,65 +314,114 @@ function applyRegexTargetValidationError(error) {
     return message;
 }
 
+const AI_UPGRADE_SUPPORTED_OPERATORS = new Set(['word_delete', 'hash_pool', 'clause_surgery', 'pattern_unwrap']);
+
 const subruleModeUIMap = {
     simple: {
-        hint: '支持 {} 枚举组合与 * 通配符，适合批量覆盖同义套话变体。',
-        targetPlaceholder: '简易语法（每行一条）\n例如：{宛若,如同}{神明,恶魔}?',
-        replacementPlaceholder: '候选词池（每行一条，支持 FNV-1a 哈希轮换）',
+        tip: '用大括号枚举同义词组合、用星号通配中间字词，每行一条规则。',
+        targetPlaceholder: '每行一条简易组合规则',
+        replacementPlaceholder: '每行一个候选词',
     },
     text: {
-        hint: '按普通词组精准匹配，长词优先处理，可配合词汇保护防止误伤复合词。',
-        targetPlaceholder: '查找词组（逗号或换行分隔）\n例如：不自觉地, 微不可察地',
-        replacementPlaceholder: '候选词池（逗号或换行分隔）\n例如：那里, 那边',
+        tip: '按字面词组精准匹配并优先匹配长词，用逗号或换行分隔多项。',
+        targetPlaceholder: '多个词组用逗号或换行分隔',
+        replacementPlaceholder: '多个候选词用逗号或换行分隔',
     },
     regex: {
-        hint: '支持完整正则表达式与捕获组（如 $1），适合句壳拆解与句法级匹配。',
-        targetPlaceholder: '正则表达式（每行一条）\n支持裸模式 foo|bar 或 /foo|bar/gu',
-        replacementPlaceholder: '替换模板（每行一条，可用 $1、\\n）\n点“按行识别”后加入下方候选列表',
-        regexEditPlaceholder: '正在编辑替换项；可用 $1、\\n\n点“更新替换项”保存修改',
+        tip: '按正则表达式匹配文本，可用捕获组提取需要保留的句子主干。',
+        targetPlaceholder: '每行一条正则表达式',
+        replacementPlaceholder: '每行一个替换模板，填写后点右上角按行识别',
+        regexEditPlaceholder: '修改当前替换模板后，点右上角更新替换项',
     },
 };
 
 const subruleOperatorUIMap = {
     clause_surgery: {
-        hint: '命中独立短句时按整条短句切除（自动跳过含实质动作/介词的长句），前句携带“他的/角色名”主语时自动向后句继承，删句尾分句时前逗自动升格为句号。',
-        targetLabel: '直接切除短语词根（可选，若仅使用上方组合槽位骨架可留空）',
+        tip: '本地实时生效：命中独立短句且不超过字数上限时整句切除，自动向后句补齐主语并修正句尾标点。',
+        targetLabel: '附加查找词',
         showReplacement: false,
     },
     word_delete: {
-        hint: '直接剥离空洞程度副词、伪心理状语等冗余修饰词，不换同义套话，删后自动缝合残余逗号或空格。',
-        targetLabel: '待剥离词组 / 模式',
+        tip: '本地实时生效：直接删掉命中的冗余修饰词，不替换同义词。',
+        targetLabel: '待删词组',
         showReplacement: false,
     },
     pattern_unwrap: {
-        hint: '拆掉“不是 A，而是 B”“某种名为 X 的情绪”等模板句壳，用捕获组（如 $1）保留核心主干语义。',
-        targetLabel: '句壳匹配模式（推荐使用正则表达式与捕获组）',
+        tip: '本地实时生效：用正则拆掉固定句式外壳，只保留捕获组提取的核心主干。',
+        targetLabel: '句壳正则',
         showReplacement: true,
-        repLabel: '保留主干模板（如 $1）',
+        repLabel: '保留主干',
     },
     hash_pool: {
-        hint: '按 FNV-1a 确定性哈希从候选词池中稳定轮换（流式不闪烁、不破坏缓存），楼层明细内可一键“↻ 换词”。',
-        targetLabel: '查找词组 / 模式',
+        tip: '本地实时生效：从候选词池中按位置稳定轮换替换词，不在正文中留空。',
+        targetLabel: '查找词组',
         showReplacement: true,
-        repLabel: '候选词池（多项自动轮换）',
+        repLabel: '候选词池',
     },
     obfuscate: {
-        hint: '使用本地离线拼音与同音字库对高敏词做防拦截变形，推荐搭配“仅不喂AI”或按需开启。',
-        targetLabel: '需避敏的词组',
+        tip: '本地离线生效：将命中词转为插符、同音字或拼音变形，常搭配仅上下文剥离防拦截。',
+        targetLabel: '避敏词组',
         showReplacement: false,
     },
     monitor_only: {
-        hint: '对依赖语境的意象词与软八股绝不粗暴误删，仅在楼层尾明细中挂载提示胶囊，可点“AI 润色本楼”交副模型自然重写。',
-        targetLabel: '监测意象 / 软八股句式',
+        tip: '本地不删改原文，仅在楼层卡片中标出提醒；手动点击该楼 AI 润色时才会一并改写。',
+        targetLabel: '监测词句',
         showReplacement: false,
     },
     ai_rewrite: {
-        hint: '命中片段所在整句移交副 API 局部润色，并经防复油二次校验拦截过度扩写与新套话。',
-        targetLabel: '触发副 API 润色的词组 / 句式',
-        showReplacement: true,
-        repLabel: '流式临时预览 / 参考方向（可选）',
+        tip: '本地不直接删改；仅在开启自动副 API 改写或手动点该楼 AI 润色时，将命中整句交给副模型重写。',
+        targetLabel: '触发词句',
+        showReplacement: false,
     },
 };
+
+const staticSubruleHelpTips = {
+    ai_upgrade: '不开启副 API 时按当前本地算子直接净化兜底；开启自动或手动 AI 润色时，改为把原句交给副模型自然重写。',
+    max_clause_len: '仅切除净字数不超过此上限的独立短句，超过字数的长分句自动放行以防误删剧情。',
+    guard_chars: '短句中只要包含这些动作或介词字，即视为有效剧情动作，跳过整句切除。',
+    skeletons: '按槽位顺序组合词根匹配短句变体，槽位之间用加号连接，可选槽位在末尾加问号。',
+    obfuscate_mode: '选择本地离线变形方式；仅插符避敏需要填写右侧自定义插符。',
+    ai_prompt: '仅在触发副 API 改写该句时追加给副模型参考，本地直接删改与平替不会读取此项；留空即按全局提示词处理。',
+    channel: '控制规则作用于屏幕正文、发送给主模型的上下文，或两者同时生效。',
+    pick_strategy: '稳定轮换保证同一楼层同一位置每次显示固定候选词不闪烁；随机选取每次重新抽词。',
+    skip_dialogue: '勾选后自动跳过中英文引号内的角色台词，仅净化旁白叙述。',
+    stitch_punct: '删词后若紧邻多余逗号或顿号，自动一并清理避免出现断句残标点。',
+    density_gate: '同一楼层命中达到设定次数后才开始净化，并可保留前几次原文不处理。',
+    protect_words: '填写包含目标短词但属于正常词汇的完整词组，命中保护词时自动跳过。',
+};
+
+function resolveSubruleHelpTipText(tipKey) {
+    if (tipKey === 'mode') {
+        const mode = String($('#blai-modal-sub-mode').val() || 'simple');
+        return (subruleModeUIMap[mode] || subruleModeUIMap.simple).tip;
+    }
+    if (tipKey === 'operator') {
+        const operator = String($('#blai-modal-sub-operator').val() || 'hash_pool');
+        return (subruleOperatorUIMap[operator] || subruleOperatorUIMap.hash_pool).tip;
+    }
+    return staticSubruleHelpTips[tipKey] || '';
+}
+
+function refreshOpenSubruleHelpTip(tipKey) {
+    const $openBox = $(`#blai-subrule-edit-modal .blai-help-tip-box[data-tip-for="${tipKey}"]`);
+    if (!$openBox.length) return;
+    $openBox.text(resolveSubruleHelpTipText(tipKey));
+}
+
+function closeHiddenSubruleHelpTips() {
+    $('#blai-subrule-edit-modal .blai-help-tip-box').each(function() {
+        const $box = $(this);
+        if ($box.closest('[hidden]').length > 0) {
+            const key = String($box.attr('data-tip-for') || '');
+            if (key) {
+                $(`#blai-subrule-edit-modal .blai-help-tip-btn[data-tip-key="${key}"]`)
+                    .removeClass('is-open')
+                    .attr('aria-expanded', 'false');
+            }
+            $box.remove();
+        }
+    });
+}
 
 function validateRegexTargetField(options = {}) {
     const mode = String($('#blai-modal-sub-mode').val() || '');
@@ -370,6 +442,112 @@ function validateRegexTargetField(options = {}) {
     if (options.focus === true) $('#blai-modal-sub-target').trigger('focus');
     if (options.toast === true) showToast(`正则规则有误：${uiMessage}`);
     return { ...result, uiMessage };
+}
+
+function syncSubruleAiPromptVisibility(rawOperator) {
+    const operator = SUBRULE_OPERATORS.includes(rawOperator) ? rawOperator : 'hash_pool';
+    const supportsAiUpgrade = AI_UPGRADE_SUPPORTED_OPERATORS.has(operator);
+    $('#blai-modal-sub-ai-upgrade-wrap').prop('hidden', !supportsAiUpgrade);
+    const aiUpgradeChecked = supportsAiUpgrade && $('#blai-modal-sub-ai-upgrade').prop('checked') === true;
+    const showAiPrompt = operator === 'ai_rewrite' || operator === 'monitor_only' || aiUpgradeChecked;
+    $('#blai-modal-sub-ai-prompt-field').prop('hidden', !showAiPrompt);
+    $('#blai-modal-sub-ai-prompt').prop('disabled', !showAiPrompt);
+}
+
+function buildDraftSubRuleFromModal() {
+    const mode = String($('#blai-modal-sub-mode').val() || 'simple');
+    const rawOp = String($('#blai-modal-sub-operator').val() || 'hash_pool');
+    const operator = SUBRULE_OPERATORS.includes(rawOp) ? rawOp : 'hash_pool';
+    const rewriteMode = operator === 'ai_rewrite' ? 'ai' : 'program';
+    const tStr = String($('#blai-modal-sub-target').val() || '');
+    const existingSkeletons = $('#blai-modal-sub-skeletons').data('existing-skeletons') || [];
+    const skeletons = operator === 'clause_surgery'
+        ? parseSkeletonTextareaToList($('#blai-modal-sub-skeletons').val(), existingSkeletons)
+        : [];
+    const targets = parseInputToWords(tStr, mode, { isTarget: true });
+
+    const usesReplacementField = operator === 'pattern_unwrap' || operator === 'hash_pool';
+    let replacements = [];
+    if (usesReplacementField) {
+        replacements = getSingleRuleReplacementValues(mode);
+        if (mode === 'regex') {
+            const pendingDraft = String($('#blai-modal-sub-rep').val() ?? '').replace(/\r/g, '');
+            if (pendingDraft.trim() !== '') {
+                const extra = pendingDraft.split('\n').map((line) => (line.trim() === '' ? '' : line));
+                replacements = [...replacements, ...extra];
+            }
+        }
+    }
+
+    const supportsAiUpgrade = AI_UPGRADE_SUPPORTED_OPERATORS.has(operator);
+    const aiUpgrade = supportsAiUpgrade && $('#blai-modal-sub-ai-upgrade').prop('checked') === true;
+    const selectedChannel = operator === 'monitor_only'
+        ? 'monitor'
+        : String($('#blai-modal-sub-channel').val() || 'both');
+
+    const draftSub = {
+        targets,
+        replacements,
+        mode,
+        rewriteMode,
+        enabled: true,
+    };
+    applyGovernanceToSubRule(draftSub, {
+        operator,
+        channel: selectedChannel,
+        pickStrategy: String($('#blai-modal-sub-pick-strategy').val() || 'hash'),
+        skipDialogue: $('#blai-modal-sub-skip-dialogue').prop('checked') === true,
+        clauseSurgery: $('#blai-modal-sub-clause-surgery').prop('checked') === true,
+        aiUpgrade,
+        protectWords: parseProtectWordsInput($('#blai-modal-sub-protect-words').val()),
+        densityGate: {
+            enabled: $('#blai-modal-sub-density-enabled').prop('checked') === true,
+            minFloorHits: Number($('#blai-modal-sub-density-min').val()),
+            keepFirst: Number($('#blai-modal-sub-density-keep').val()),
+        },
+        maxClauseLen: clampClauseMaxLen($('#blai-modal-sub-max-clause-len').val(), 16),
+        guardChars: normalizeClauseGuardChars($('#blai-modal-sub-guard-chars').val()),
+        skeletons,
+        obfuscateMode: String($('#blai-modal-sub-obfuscate-mode').val() || 'separator_dot'),
+        obfuscateSeparator: String($('#blai-modal-sub-obfuscate-sep').val() || '·'),
+    });
+    return { draftSub, mode, operator, rawTarget: tStr };
+}
+
+export function updateSubruleModalLivePreview() {
+    const $output = $('#blai-modal-sub-preview-output');
+    if (!$output.length) return;
+
+    const sampleText = String($('#blai-modal-sub-preview-input').val() ?? '');
+    if (!sampleText.trim()) {
+        $output.html('<span class="blai-subrule-preview-placeholder">输入测试句后实时显示改后结果</span>');
+        return;
+    }
+
+    const { draftSub, mode, operator, rawTarget } = buildDraftSubRuleFromModal();
+    if (mode === 'regex' && !(operator === 'clause_surgery' && !rawTarget.trim() && (draftSub.skeletons || []).length > 0)) {
+        const validation = validateRegexTargetInput(rawTarget);
+        if (!validation.ok) {
+            $output.html('<span class="blai-subrule-preview-note is-warn">正则表达式有误，修正后显示预览</span>');
+            return;
+        }
+    }
+
+    if ((draftSub.targets || []).length === 0 && (draftSub.skeletons || []).length === 0) {
+        $output.html('<span class="blai-subrule-preview-note">请先填写上方匹配内容</span>');
+        return;
+    }
+
+    const { extension_settings } = getAppContext();
+    const baseSettings = extension_settings?.[extensionName] || {};
+    const preview = previewSingleSubRuleOnSample(sampleText, draftSub, baseSettings);
+    const renderedResult = preview.outputText.trim()
+        ? `<div class="blai-subrule-preview-result ${preview.changed ? 'is-changed' : ''}">${safeHtml(preview.outputText)}</div>`
+        : '<div class="blai-subrule-preview-result is-deleted">（整句已切除）</div>';
+    const noteHtml = preview.statusNote
+        ? `<div class="blai-subrule-preview-meta">${safeHtml(preview.statusNote)}</div>`
+        : '';
+    $output.html(`${renderedResult}${noteHtml}`);
 }
 
 function applySubruleModeUI(rawMode) {
@@ -397,8 +575,9 @@ function applySubruleModeUI(rawMode) {
             .removeData('regex-default-placeholder')
             .removeData('regex-edit-placeholder');
     }
-    $('#blai-modal-sub-mode-hint').text(config.hint);
+    refreshOpenSubruleHelpTip('mode');
     validateRegexTargetField();
+    updateSubruleModalLivePreview();
 }
 
 function applySubruleObfuscateModeUI() {
@@ -410,7 +589,6 @@ function applySubruleOperatorUI(rawOperator) {
     const operator = SUBRULE_OPERATORS.includes(rawOperator) ? rawOperator : 'hash_pool';
     const opConfig = subruleOperatorUIMap[operator] || subruleOperatorUIMap.hash_pool;
 
-    $('#blai-modal-sub-operator-hint').text(opConfig.hint);
     $('#blai-modal-sub-target-label').text(opConfig.targetLabel);
     $('#blai-modal-sub-clause-panel').prop('hidden', operator !== 'clause_surgery');
     $('#blai-modal-sub-obfuscate-panel').prop('hidden', operator !== 'obfuscate');
@@ -421,15 +599,20 @@ function applySubruleOperatorUI(rawOperator) {
 
     const isAi = operator === 'ai_rewrite';
     $('#blai-modal-sub-rewrite-mode').val(isAi ? 'ai' : 'program');
-    $('#blai-modal-sub-ai-prompt-field').prop('hidden', !isAi);
-    $('#blai-modal-sub-ai-prompt').prop('disabled', !isAi);
-    $('#blai-modal-sub-ai-prompt-hint').text('只填写此条目命中时的专项改写要求；通用文风由副 API 页全局提示词控制。');
+    syncSubruleAiPromptVisibility(operator);
 
     if (operator === 'monitor_only') {
         $('#blai-modal-sub-channel').val('monitor');
     } else if ($('#blai-modal-sub-channel').val() === 'monitor') {
         $('#blai-modal-sub-channel').val('both');
     }
+
+    const showChannel = operator !== 'monitor_only' && operator !== 'ai_rewrite';
+    const showPickStrategy = operator === 'hash_pool';
+    $('#blai-modal-sub-channel-field').prop('hidden', !showChannel);
+    $('#blai-modal-sub-pick-strategy-field').prop('hidden', !showPickStrategy);
+    $('#blai-modal-sub-gov-select-grid').prop('hidden', !showChannel && !showPickStrategy);
+    $('#blai-modal-sub-clause-surgery-wrap').prop('hidden', operator !== 'word_delete');
 
     if (operator === 'word_delete' || operator === 'clause_surgery') {
         $('#blai-modal-sub-clause-surgery').prop('checked', true);
@@ -442,7 +625,10 @@ function applySubruleOperatorUI(rawOperator) {
     }
 
     applySubruleObfuscateModeUI();
+    refreshOpenSubruleHelpTip('operator');
+    closeHiddenSubruleHelpTips();
     validateRegexTargetField();
+    updateSubruleModalLivePreview();
 }
 
 function parseSkeletonTextareaToList(rawText, existingSkeletons = []) {
@@ -800,6 +986,25 @@ export function bindRuleEvents() {
         syncLiveFloorsAfterRuleChange();
     });
 
+    $(document).off('click', '.blai-wb-row-del').on('click', '.blai-wb-row-del', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const ruleIndex = Number($(this).attr('data-rule-index'));
+        const subRuleIndex = Number($(this).attr('data-subrule-index'));
+        const rules = extension_settings[extensionName].rules || [];
+        const targetRule = rules[ruleIndex];
+        if (!targetRule || !Array.isArray(targetRule.subRules)) return;
+        if (!Number.isInteger(subRuleIndex) || subRuleIndex < 0 || subRuleIndex >= targetRule.subRules.length) return;
+        if (!confirm('确定要删除这条规则吗？')) return;
+        targetRule.subRules.splice(subRuleIndex, 1);
+        markRulesDataDirty();
+        saveSettingsDebounced();
+        renderTagsPreserveBatchSelection();
+        renderRuleSearchModal();
+        syncLiveFloorsAfterRuleChange();
+        showToast('规则已删除');
+    });
+
     $(document).off('click', '.blai-wb-skeleton-toggle').on('click', '.blai-wb-skeleton-toggle', function(e) {
         e.preventDefault();
         e.stopPropagation();
@@ -979,16 +1184,63 @@ export function bindRuleEvents() {
         applySubruleOperatorUI(String($(this).val() || 'hash_pool'));
     });
 
+    $(document).off('change', '#blai-modal-sub-ai-upgrade').on('change', '#blai-modal-sub-ai-upgrade', function() {
+        const operator = String($('#blai-modal-sub-operator').val() || 'hash_pool');
+        syncSubruleAiPromptVisibility(operator);
+        closeHiddenSubruleHelpTips();
+        updateSubruleModalLivePreview();
+    });
+
     $(document).off('change', '#blai-modal-sub-obfuscate-mode').on('change', '#blai-modal-sub-obfuscate-mode', function() {
         applySubruleObfuscateModeUI();
+        updateSubruleModalLivePreview();
     });
 
     $(document).off('change', '#blai-modal-sub-density-enabled').on('change', '#blai-modal-sub-density-enabled', function() {
         $('#blai-modal-sub-density-inputs').prop('hidden', !$(this).prop('checked'));
+        updateSubruleModalLivePreview();
     });
 
     $(document).off('input', '#blai-modal-sub-target').on('input', '#blai-modal-sub-target', () => {
         if ($('#blai-modal-sub-mode').val() === 'regex') validateRegexTargetField();
+        updateSubruleModalLivePreview();
+    });
+
+    $(document).off('input change', '#blai-subrule-edit-modal input, #blai-subrule-edit-modal textarea, #blai-subrule-edit-modal select')
+        .on('input change', '#blai-subrule-edit-modal input, #blai-subrule-edit-modal textarea, #blai-subrule-edit-modal select', function(e) {
+            const id = e.target?.id || '';
+            if (id === 'blai-modal-sub-mode' || id === 'blai-modal-sub-operator' || id === 'blai-modal-sub-remark') return;
+            updateSubruleModalLivePreview();
+        });
+
+    $(document).off('click', '#blai-subrule-edit-modal .blai-help-tip-btn').on('click', '#blai-subrule-edit-modal .blai-help-tip-btn', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const $btn = $(this);
+        const tipKey = String($btn.attr('data-tip-key') || '');
+        if (!tipKey) return;
+
+        const $existing = $(`#blai-subrule-edit-modal .blai-help-tip-box[data-tip-for="${tipKey}"]`);
+        $('#blai-subrule-edit-modal .blai-help-tip-box').remove();
+        $('#blai-subrule-edit-modal .blai-help-tip-btn').removeClass('is-open').attr('aria-expanded', 'false');
+        if ($existing.length > 0) return;
+
+        const tipText = resolveSubruleHelpTipText(tipKey);
+        if (!tipText) return;
+
+        const $anchorRow = $btn.closest('.blai-field-label-row, .blai-subrule-inline-opt, .blai-subrule-mode-row');
+        const $tipBox = $('<div>', {
+            class: 'blai-help-tip-box',
+            'data-tip-for': tipKey,
+            role: 'note',
+            text: tipText,
+        });
+        if ($anchorRow.length) {
+            $anchorRow.after($tipBox);
+        } else {
+            $btn.after($tipBox);
+        }
+        $btn.addClass('is-open').attr('aria-expanded', 'true');
     });
 
     $(document).off('click', '#blai-modal-sub-regex-recognize').on('click', '#blai-modal-sub-regex-recognize', () => {
@@ -996,11 +1248,13 @@ export function bindRuleEvents() {
         if (!result.ok) {
             $('#blai-modal-sub-rep').trigger('focus');
         }
+        updateSubruleModalLivePreview();
     });
 
     $(document).off('click', '.blai-regex-replacement-chip-main').on('click', '.blai-regex-replacement-chip-main', function() {
         if (startEditingRegexReplacementInput($(this).data('index'))) {
             $('#blai-modal-sub-rep').trigger('focus');
+            updateSubruleModalLivePreview();
         }
     });
 
@@ -1008,6 +1262,52 @@ export function bindRuleEvents() {
         e.preventDefault();
         e.stopPropagation();
         removeRegexReplacementInput($(this).data('index'));
+        updateSubruleModalLivePreview();
+    });
+
+    $(document).off('click', '#blai-modal-sub-delete').on('click', '#blai-modal-sub-delete', function(e) {
+        e.preventDefault();
+        const editIdx = rulesUiState.currentSubruleEditIndex;
+        if (!Number.isInteger(editIdx) || editIdx < 0 || editIdx >= rulesUiState.currentEditingSubrules.length) return;
+        if (!confirm('确定要删除这条规则吗？')) return;
+
+        const isDirectSearchFlow = isSearchDirectSubruleFlow();
+        const isRelatedFlow = isRelatedDirectSubruleFlow();
+        const isDirectFlow = isDirectSubruleSaveFlow();
+
+        rulesUiState.currentEditingSubrules.splice(editIdx, 1);
+        clearRegexTargetValidationState();
+
+        if (isDirectFlow) {
+            const rules = extension_settings[extensionName].rules || [];
+            const groupIdx = rulesUiState.currentEditingIndex;
+            const remainingValid = rulesUiState.currentEditingSubrules.filter(isValidSubruleEntry);
+            if (Number.isInteger(groupIdx) && groupIdx >= 0 && groupIdx < rules.length) {
+                if (remainingValid.length === 0) {
+                    rules[groupIdx].subRules = [];
+                    markRulesDataDirty();
+                    saveSettingsDebounced();
+                    renderTagsPreserveBatchSelection();
+                    renderRuleSearchModal();
+                    syncLiveFloorsAfterRuleChange();
+                    showToast('规则已删除');
+                } else {
+                    const saveResult = saveCurrentEditingRule({ toastMessage: '规则已删除', focusLatest: false });
+                    if (!saveResult.ok) return;
+                }
+            }
+            $('#blai-subrule-edit-modal').fadeOut(150, () => {
+                $('#blai-rule-edit-modal').hide();
+                clearRuleSearchEditFlow();
+                if (isDirectSearchFlow) openRuleSearchModal();
+                else if (isRelatedFlow) refreshDiffViewer();
+            });
+            return;
+        }
+
+        $('#blai-subrule-edit-modal').fadeOut(150);
+        renderSubrulesToModal();
+        showToast('规则已删除');
     });
 
     $(document).off('click', '#blai-modal-sub-save').on('click', '#blai-modal-sub-save', function() {
@@ -1021,7 +1321,7 @@ export function bindRuleEvents() {
         const aiPromptTemplate = String($('#blai-modal-sub-ai-prompt').val() || '').trim();
         const isDirectSearchFlow = isSearchDirectSubruleFlow();
         const isRelatedFlow = isRelatedDirectSubruleFlow();
-        const isWorkbenchFlow = isWorkbenchDirectSubruleFlow();
+        const isDirectFlow = isDirectSubruleSaveFlow();
 
         const existingSkeletons = $('#blai-modal-sub-skeletons').data('existing-skeletons') || [];
         const skeletons = operator === 'clause_surgery'
@@ -1039,9 +1339,9 @@ export function bindRuleEvents() {
             clearRegexTargetValidationState();
         }
 
-        const usesReplacementField = operator === 'pattern_unwrap' || operator === 'hash_pool' || operator === 'ai_rewrite';
+        const usesReplacementField = operator === 'pattern_unwrap' || operator === 'hash_pool';
         if (usesReplacementField && mode === 'regex' && hasPendingRegexReplacementInput()) {
-            showToast('替换框里还有未识别的内容，请先点右侧“按行识别”。');
+            showToast('替换框里还有未识别的内容，请先点右上角“按行识别”。');
             $('#blai-modal-sub-rep').trigger('focus');
             return;
         }
@@ -1050,16 +1350,20 @@ export function bindRuleEvents() {
         const replacements = usesReplacementField ? getSingleRuleReplacementValues(mode) : [];
 
         if (targets.length === 0 && skeletons.length === 0) {
-            showToast(operator === 'clause_surgery' ? '请至少填写查找词根或一条组合槽位骨架！' : '查找内容不能为空！');
+            showToast(operator === 'clause_surgery' ? '请至少填写附加查找词或一条槽位骨架！' : '匹配内容不能为空！');
             $('#blai-modal-sub-target').trigger('focus');
             return;
         }
 
         if ((operator === 'hash_pool' || operator === 'pattern_unwrap') && replacements.filter((item) => String(item ?? '').trim()).length === 0) {
-            showToast('当前算子需要至少填写一个替换候选（若想直接删除请切换为“直删瘦身”或“分句手术刀”）。');
+            showToast('当前算子需要至少填写一个替换项（若想直接删除请切换为“直删瘦身”或“分句手术刀”）。');
             $('#blai-modal-sub-rep').trigger('focus');
             return;
         }
+
+        const supportsAiUpgrade = AI_UPGRADE_SUPPORTED_OPERATORS.has(operator);
+        const aiUpgrade = supportsAiUpgrade && $('#blai-modal-sub-ai-upgrade').prop('checked') === true;
+        const keepsAiPrompt = operator === 'ai_rewrite' || operator === 'monitor_only' || aiUpgrade;
 
         const previousSubRule = rulesUiState.currentSubruleEditIndex >= 0
             ? rulesUiState.currentEditingSubrules[rulesUiState.currentSubruleEditIndex]
@@ -1070,7 +1374,7 @@ export function bindRuleEvents() {
             mode,
             rewriteMode,
             remark: remarkStr,
-            aiPromptTemplate: rewriteMode === 'ai' ? aiPromptTemplate : '',
+            aiPromptTemplate: keepsAiPrompt ? aiPromptTemplate : '',
             enabled: previousSubRule?.enabled !== false,
         };
         const selectedChannel = operator === 'monitor_only'
@@ -1083,6 +1387,7 @@ export function bindRuleEvents() {
             pickStrategy: String($('#blai-modal-sub-pick-strategy').val() || 'hash'),
             skipDialogue: $('#blai-modal-sub-skip-dialogue').prop('checked') === true,
             clauseSurgery: $('#blai-modal-sub-clause-surgery').prop('checked') === true,
+            aiUpgrade,
             protectWords: parseProtectWordsInput($('#blai-modal-sub-protect-words').val()),
             densityGate: {
                 enabled: $('#blai-modal-sub-density-enabled').prop('checked') === true,
@@ -1103,8 +1408,8 @@ export function bindRuleEvents() {
         }
 
         clearRegexTargetValidationState();
-        if (isDirectSearchFlow || isRelatedFlow || isWorkbenchFlow) {
-            const saveResult = saveCurrentEditingRule({ toastMessage: '条目已保存并同步当前楼层', focusLatest: false });
+        if (isDirectFlow) {
+            const saveResult = saveCurrentEditingRule({ toastMessage: '规则已保存并同步当前楼层', focusLatest: false });
             if (!saveResult.ok) return;
             $('#blai-subrule-edit-modal').fadeOut(150, () => {
                 $('#blai-rule-edit-modal').hide();
@@ -1126,7 +1431,7 @@ export function bindRuleEvents() {
 
     $(document).off('click', '#blai-modal-sub-cancel').on('click', '#blai-modal-sub-cancel', () => {
         clearRegexTargetValidationState();
-        if (isSearchDirectSubruleFlow() || isRelatedDirectSubruleFlow() || isWorkbenchDirectSubruleFlow()) {
+        if (isDirectSubruleSaveFlow()) {
             const shouldReturnSearch = isSearchDirectSubruleFlow();
             $('#blai-subrule-edit-modal').fadeOut(150, () => {
                 $('#blai-rule-edit-modal').hide();

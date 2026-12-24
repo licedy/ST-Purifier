@@ -3,7 +3,7 @@ import { extensionName } from './settings/defaults.js';
 import { getAppContext } from './host/appContext.js';
 import { clearPendingShujukuRewrite } from './shujuku/realtime.js';
 import { showResponsivePage, updateLegacyPurifierWarning } from './ui/shell.js';
-import { applyPresetByName, hasActivePresetUnsavedChanges } from './presets/application.js';
+import { applyPresetByName, describeActivePresetUnsavedChanges, hasActivePresetUnsavedChanges } from './presets/application.js';
 import { refreshCharacterBindingUI, updateToolbarUI } from './presets/view.js';
 import { bindPresetEvents } from './presets/events.js';
 import { bindRuleEvents } from './rules/events.js';
@@ -103,7 +103,9 @@ export function bindEvents() {
 
     $(document).off('click', '#blai-close-btn').on('click', '#blai-close-btn', () => {
         if (hasActivePresetUnsavedChanges()) {
-            if (confirm(`预设 "${extension_settings[extensionName].activePreset}" 有未保存的规则或 AI 生成限制改动，是否保存？\n点击【确定】保存，点击【取消】直接关闭放弃改动。`)) {
+            const diffDetail = describeActivePresetUnsavedChanges();
+            const detailLine = diffDetail ? `\n变动项：${diffDetail}` : '';
+            if (confirm(`预设 "${extension_settings[extensionName].activePreset}" 有未保存的实际改动：${detailLine}\n\n点击【确定】保存，点击【取消】放弃改动并关闭。`)) {
                 $('#blai-preset-save').click();
             } else {
                 // 放弃保存时回滚到已保存状态，避免脏数据残留。

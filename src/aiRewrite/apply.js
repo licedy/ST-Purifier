@@ -169,9 +169,14 @@ function applyRewritePlan(task, selectedReplacements, mode) {
     const resolved = resolveRewriteTrackedRanges(originalText, task.items, task.aiSettings, { settings: task.settings });
     if (!resolved.valid) return { appliedCount: 0, reason: 'item-locate-failed' };
     const replacements = resolved.ranges
-        .filter((range) => mode === 'ai'
-            ? range.rangeType === 'sentence' && selectedReplacements.has(range.itemId)
-            : range.rangeType === 'occurrence')
+        .filter((range) => {
+            if (mode === 'ai') {
+                return range.rangeType === 'sentence' && selectedReplacements.has(range.itemId);
+            }
+            if (range.rangeType !== 'occurrence') return false;
+            const matchedOcc = task.items.find((item) => item.id === range.itemId)?.matches?.[range.occurrenceIndex];
+            return matchedOcc?.handledByProgramPass !== true;
+        })
         .map((range) => ({
             start: range.start,
             end: range.end,

@@ -17,6 +17,7 @@ import { collectVariableUpdateRanges, omitVariableUpdates } from '../text/variab
 import { normalizeSubRuleGovernance } from '../rules/model.js';
 import { collectDialogueRanges, isMatchProtectedByDialogue } from '../governance/dialogue.js';
 import { isMatchProtectedByWords } from '../governance/punctuation.js';
+import { compileSkeletonToRegex } from '../governance/clauseSurgery.js';
 import { scanCrossFloorRepeats } from '../governance/crossFloorRadar.js';
 
 export function getAiXmlScopeTag(aiSettings, settings = null) {
@@ -168,16 +169,28 @@ export function compileAiMatchers(settings, options = {}) {
             if (!subRule || subRule.enabled === false) return;
             const governance = normalizeSubRuleGovernance(subRule);
             const isMonitorRule = governance.channel === 'monitor';
-            if (subRule.rewriteMode !== 'ai' && !(includeMonitor && isMonitorRule)) return;
-            if (!includeMonitor && (isMonitorRule || governance.channel === 'prompt')) return;
+            const isPureAiRule = subRule.rewriteMode === 'ai' || governance.operator === 'ai_rewrite';
+            const isHybridAiRule = !isPureAiRule && governance.aiUpgrade === true;
+            if (!isPureAiRule && !isHybridAiRule && !(includeMonitor && isMonitorRule)) return;
+            if (governance.channel === 'prompt') return;
+            if (!includeMonitor && isMonitorRule) return;
+
             const mode = subRule.mode || 'text';
             const targets = Array.isArray(subRule.targets) ? subRule.targets : [];
             const replacements = Array.isArray(subRule.replacements) ? subRule.replacements : [];
             const ruleLabel = subRule.remark || rule.name || `合集 ${ruleIndex + 1}`;
             const rawPrompt = String(subRule.aiPromptTemplate || '').trim();
-            const defaultMonitorPrompt = isMonitorRule && !rawPrompt
-                ? `消除此处套话或陈旧意象（${rule.name || ruleLabel}），保留原句核心剧情动作与人物关系，改写得自然克制，严禁新添油腻修饰。`
-                : rawPrompt;
+            let effectivePrompt = rawPrompt;
+            if (!effectivePrompt && isMonitorRule) {
+                effectivePrompt = `消除此处套话或陈旧意象（${rule.name || ruleLabel}），保留原句核心剧情动作与人物关系，改写得自然克制，严禁新添油腻修饰。`;
+            } else if (!effectivePrompt && isHybridAiRule) {
+                const candidateHints = (governance.operator === 'hash_pool' || governance.operator === 'pattern_unwrap')
+                    ? replacements.map((r) => String(r ?? '').trim()).filter(Boolean).slice(0, 4)
+                    : [];
+                effectivePrompt = candidateHints.length > 0
+                    ? `自然改写句中命中表达（${ruleLabel}，可参考替换方向：${candidateHints.join(' / ')}），使整句语气与上下文顺畅衔接。`
+                    : `消除句中冗余修饰或套路表达（${ruleLabel}），保留原句核心动作与语义，改写得自然精炼，避免生硬删词留下的断句感。`;
+            }
             const base = {
                 ruleIndex,
                 subRuleIndex,
@@ -186,8 +199,22 @@ export function compileAiMatchers(settings, options = {}) {
                 mode,
                 replacements,
                 governance,
-                aiPromptTemplate: defaultMonitorPrompt,
+                handledByProgramPass: isHybridAiRule,
+                aiPromptTemplate: effectivePrompt,
             };
+
+            if (governance.operator === 'clause_surgery' && Array.isArray(governance.skeletons)) {
+                governance.skeletons.forEach((sk) => {
+                    if (!sk || sk.enabled === false) return;
+                    const compiledSk = compileSkeletonToRegex(sk);
+                    if (!compiledSk) return;
+                    const flags = compiledSk.flags.includes('g') ? compiledSk.flags : `${compiledSk.flags}g`;
+                    const regex = new RegExp(compiledSk.source, flags);
+                    if (regex.test('')) return;
+                    regex.lastIndex = 0;
+                    matchers.push({ ...base, target: sk.spec || sk.label || 'skeleton', regex });
+                });
+            }
 
             targets.forEach((target) => {
                 const normalizedTarget = String(target || '');
@@ -271,8 +298,10 @@ export function collectAiMatches(text, settings, aiSettings, options = {}) {
     const anyNeedsDialogue = matchers.some((matcher) => matcher?.governance?.skipDialogue === true);
     const dialogueRanges = anyNeedsDialogue ? collectDialogueRanges(source) : [];
 
+    const matchesBySubRule = new Map();
     for (const matcher of matchers) {
         const gov = matcher?.governance;
+        const subRuleKey = `${matcher.ruleIndex}:${matcher.subRuleIndex}`;
         for (const editableRange of plan.editableRanges) {
             matcher.regex.lastIndex = editableRange.start;
             let match;
@@ -295,24 +324,108 @@ export function collectAiMatches(text, settings, aiSettings, options = {}) {
                 if (gov?.protectWords?.length > 0 && isMatchProtectedByWords(source, start, end, gov.protectWords)) {
                     continue;
                 }
-                matches.push({
+                const entry = {
                     ...matcher,
                     matchedText,
                     captures: match.slice(1),
                     groups: match.groups && typeof match.groups === 'object' ? { ...match.groups } : null,
                     start,
                     end,
-                });
+                };
+                if (gov?.densityGate?.enabled) {
+                    if (!matchesBySubRule.has(subRuleKey)) {
+                        matchesBySubRule.set(subRuleKey, { gate: gov.densityGate, items: [] });
+                    }
+                    matchesBySubRule.get(subRuleKey).items.push(entry);
+                } else {
+                    matches.push(entry);
+                }
             }
+        }
+    }
+
+    for (const { gate, items } of matchesBySubRule.values()) {
+        const sorted = items.sort((a, b) => a.start - b.start || a.end - b.end);
+        if (sorted.length >= gate.minFloorHits) {
+            matches.push(...sorted.slice(gate.keepFirst));
         }
     }
 
     return matches.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
+function buildElasticIntraClauseMotifRegex(phrase = '') {
+    const chars = Array.from(String(phrase || '').trim()).filter(Boolean);
+    if (chars.length < 4) return null;
+    // Allow 0~4 inline non-sentence-breaking characters (e.g. a word deleted by word_delete or formatting *)
+    // between motif characters while staying strictly inside a single clause.
+    const gap = '[^。！？!?\\n；;，,“”「」『』<>]{0,4}?';
+    const pattern = chars.map((ch) => escapeRegExp(ch)).join(gap);
+    return new RegExp(pattern, 'gmu');
+}
+
+function locateMotifSpansInSource(source, editableRanges, dialogueRanges, candidates = []) {
+    const spans = [];
+    const addSpanIfFresh = (start, end, matchedText) => {
+        if (spans.some((s) => start < s.end && s.start < end)) return;
+        spans.push({ start, end, matchedText });
+    };
+
+    // Pass 1: exact literal matches across all editable ranges (collect ALL occurrences in the floor)
+    for (const phrase of candidates) {
+        const literalRe = new RegExp(escapeRegExp(phrase), 'gmu');
+        for (const editableRange of editableRanges) {
+            literalRe.lastIndex = editableRange.start;
+            let m;
+            while ((m = literalRe.exec(source)) !== null) {
+                const matchedText = String(m[0] || '');
+                const start = m.index;
+                const end = start + matchedText.length;
+                if (start >= editableRange.end) break;
+                if (end > editableRange.end || !matchedText) {
+                    literalRe.lastIndex += 1;
+                    continue;
+                }
+                if (isMatchProtectedByDialogue(start, end, dialogueRanges, source)) continue;
+                addSpanIfFresh(start, end, matchedText);
+            }
+        }
+        if (spans.length > 0) return spans;
+    }
+
+    // Pass 2: elastic intra-clause anchor relocation when program deletions/replacements shifted literal characters
+    for (const phrase of candidates) {
+        const elasticRe = buildElasticIntraClauseMotifRegex(phrase);
+        if (!elasticRe) continue;
+        const maxAllowedLen = phrase.length + 8;
+        for (const editableRange of editableRanges) {
+            elasticRe.lastIndex = editableRange.start;
+            let m;
+            while ((m = elasticRe.exec(source)) !== null) {
+                const matchedText = String(m[0] || '');
+                const start = m.index;
+                const end = start + matchedText.length;
+                if (start >= editableRange.end) break;
+                if (end > editableRange.end || !matchedText) {
+                    elasticRe.lastIndex += 1;
+                    continue;
+                }
+                if (matchedText.length > maxAllowedLen) continue;
+                if (isMatchProtectedByDialogue(start, end, dialogueRanges, source)) continue;
+                addSpanIfFresh(start, end, matchedText);
+            }
+        }
+        if (spans.length > 0) return spans;
+    }
+
+    return spans;
+}
+
 /**
- * Collects manual AI-polish match spans for un-ignored cross-floor repetition capsules
+ * Collects AI-polish match spans for un-ignored cross-floor repetition items
  * (跨层起手复读 / 跨层收尾复读 / 跨层高频套路) inside two-level editable narration scope.
+ * Scans BOTH the untouched sourceText baseline and live chat message so program deletions/replacements
+ * never prevent relocating back onto originalMes.
  */
 export function collectCrossFloorAiMatches(sourceText, chat, targetIndex, settings, aiSettings, options = {}) {
     if (settings?.crossFloorRadarEnabled === false) return [];
@@ -323,61 +436,59 @@ export function collectCrossFloorAiMatches(sourceText, chat, targetIndex, settin
     const plan = resolveAiTwoLevelPlan(source, settings, aiSettings, options);
     if (plan.editableRanges.length === 0) return [];
 
-    // Scan against live chat (plus a fallback against sourceText if phrases shifted during program pass)
-    const report = scanCrossFloorRepeats(chat, targetIndex, settings, {
+    const scanOpts = {
         ignoredFingerprints: options.ignoredFingerprints,
-    });
-    if (!Array.isArray(report?.items) || report.items.length === 0) return [];
+    };
+    const virtualChat = chat.slice();
+    virtualChat[targetIndex] = { ...(chat[targetIndex] || {}), mes: source };
+    const sourceReport = scanCrossFloorRepeats(virtualChat, targetIndex, settings, scanOpts);
+    const liveReport = chat[targetIndex]?.mes && chat[targetIndex].mes !== source
+        ? scanCrossFloorRepeats(chat, targetIndex, settings, scanOpts)
+        : { items: [] };
+
+    const mergedItems = [];
+    const seenFingerprints = new Set();
+    for (const item of [...(sourceReport?.items || []), ...(liveReport?.items || [])]) {
+        if (!item) continue;
+        const key = item.fingerprint || `${item.kind}:${item.rawPhrase || item.matchedText}`;
+        if (seenFingerprints.has(key)) continue;
+        seenFingerprints.add(key);
+        mergedItems.push(item);
+    }
+    if (mergedItems.length === 0) return [];
 
     const dialogueRanges = collectDialogueRanges(source);
     const results = [];
 
-    report.items.forEach((item, itemIdx) => {
-        const candidates = [
+    mergedItems.forEach((item, itemIdx) => {
+        const candidates = [...new Set([
             String(item?.rawPhrase || '').trim(),
             String(item?.matchedText || '').replace(/^…+|…+$/gu, '').trim(),
-        ].filter((p) => p.length >= 4);
-        const uniquePhrases = [...new Set(candidates)];
-        let locatedForItem = false;
+        ].filter((p) => p.length >= 4))];
+        if (candidates.length === 0) return;
 
-        for (const phrase of uniquePhrases) {
-            if (locatedForItem) break;
-            const regex = new RegExp(escapeRegExp(phrase), 'gmu');
-            for (const editableRange of plan.editableRanges) {
-                regex.lastIndex = editableRange.start;
-                let m;
-                while ((m = regex.exec(source)) !== null) {
-                    const matchedText = String(m[0] || '');
-                    const start = m.index;
-                    const end = start + matchedText.length;
-                    if (start >= editableRange.end) break;
-                    if (end > editableRange.end || !matchedText) {
-                        regex.lastIndex += 1;
-                        continue;
-                    }
-                    if (isMatchProtectedByDialogue(start, end, dialogueRanges, source)) {
-                        continue;
-                    }
-                    const refFloor = Number.isInteger(item.sourceFloorIndex) ? `#${item.sourceFloorIndex} 楼` : '前文楼层';
-                    results.push({
-                        ruleIndex: -100 - itemIdx,
-                        subRuleIndex: 0,
-                        ruleName: item.label || '跨层复读治理',
-                        ruleLabel: item.label || '跨层复读治理',
-                        mode: 'text',
-                        replacements: [],
-                        governance: { channel: 'monitor', skipDialogue: true },
-                        aiPromptTemplate: `该表达【${matchedText}】与${refFloor}重复（${item.label || '跨层高频套路'}）。请保留本句核心剧情事实与动作逻辑，换一种全新的自然描写改写此句，彻底消除跨楼层重复套路，严禁新增油腻或夸张修饰。`,
-                        matchedText,
-                        captures: [],
-                        groups: null,
-                        start,
-                        end,
-                    });
-                    locatedForItem = true;
-                }
-            }
-        }
+        const spans = locateMotifSpansInSource(source, plan.editableRanges, dialogueRanges, candidates);
+        const refFloor = Number.isInteger(item.sourceFloorIndex) ? `#${item.sourceFloorIndex} 楼` : '前文楼层';
+        const displayMotif = String(item.matchedText || candidates[0]);
+
+        spans.forEach((span) => {
+            results.push({
+                ruleIndex: -100 - itemIdx,
+                subRuleIndex: 0,
+                ruleName: item.label || '跨层复读治理',
+                ruleLabel: item.label || '跨层复读治理',
+                mode: 'text',
+                replacements: [],
+                handledByProgramPass: true,
+                governance: { channel: 'monitor', skipDialogue: true },
+                aiPromptTemplate: `该表达【${span.matchedText}】与${refFloor}跨层重复（${item.label || '跨层高频套路'}：${displayMotif}）。请保留本句核心剧情事实与动作逻辑，换用全新的句式与切入点重写整句，彻底消除【${displayMotif}】及其重复表达，严禁新增油腻或夸张修饰。`,
+                matchedText: span.matchedText,
+                captures: [],
+                groups: null,
+                start: span.start,
+                end: span.end,
+            });
+        });
     });
 
     return results.sort((a, b) => a.start - b.start || a.end - b.end);
@@ -572,6 +683,7 @@ function copyRawOccurrence(match, sentenceStart, sourceText, options) {
         aiPromptTemplate: String(match.aiPromptTemplate || ''),
         matchedText: String(match.matchedText || ''),
         relativeStart: match.start - sentenceStart,
+        handledByProgramPass: match.handledByProgramPass === true,
         // Keep automatic fallback inputs without selecting a candidate on the AI path.
         ...(options.includeProgramFallback !== false
             ? { programFallbackText: getAiProgramFallbackReplacement(match, sourceText) }
