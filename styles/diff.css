@@ -828,12 +828,12 @@
 .blai-floor-badge-summary {
     display: flex !important;
     align-items: center !important;
-    justify-content: flex-start !important;
-    gap: 6px !important;
-    padding: 5px 10px !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 5px 8px 5px 10px !important;
     cursor: pointer !important;
     list-style: none !important;
-    opacity: 0.86 !important;
+    opacity: 0.88 !important;
     user-select: none !important;
     min-width: 0 !important;
 }
@@ -852,13 +852,22 @@
 
 .blai-floor-badge-kicker {
     display: block !important;
-    width: 100% !important;
+    flex: 1 1 auto !important;
     min-width: 0 !important;
     white-space: nowrap !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
     font-weight: 500 !important;
+}
+
+.blai-floor-summary-diff-btn {
+    flex: 0 0 auto !important;
+    padding: 2px 8px !important;
+    border-radius: 5px !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.35 !important;
+    white-space: nowrap !important;
 }
 
 .blai-floor-swipe-pill {
@@ -956,10 +965,13 @@
     align-items: center !important;
     justify-content: space-between !important;
     gap: 5px 8px !important;
-    padding: 5px 7px !important;
+    padding: 6px 8px !important;
     border-radius: 6px !important;
     border: 1px solid color-mix(in srgb, currentColor 10%, transparent) !important;
     background: color-mix(in srgb, currentColor 2%, transparent) !important;
+    box-sizing: border-box !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
 }
 
 .blai-floor-hit-row.is-ignored {
@@ -1032,22 +1044,126 @@ button.blai-floor-jump-rule:hover {
 
 .blai-floor-hit-actions {
     display: inline-flex !important;
+    flex-wrap: wrap !important;
     align-items: center !important;
     gap: 4px !important;
     flex-shrink: 0 !important;
+    max-width: 100% !important;
+}
+
+.blai-floor-hit-sentence.is-active {
+    border-color: color-mix(in srgb, var(--accent-color, #2563eb) 55%, transparent) !important;
+    background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, transparent) !important;
+    color: var(--accent-color, #2563eb) !important;
+}
+
+.blai-floor-sentence-box {
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    margin-top: 4px !important;
+    padding: 6px 8px !important;
+    border-radius: 6px !important;
+    border: 1px dashed color-mix(in srgb, currentColor 16%, transparent) !important;
+    background: color-mix(in srgb, currentColor 3%, transparent) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 4px !important;
+    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.5 !important;
+}
+
+.blai-floor-sentence-box[hidden] {
+    display: none !important;
+}
+
+.blai-floor-sentence-line {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    align-items: baseline !important;
+    gap: 6px !important;
+    min-width: 0 !important;
+}
+
+.blai-floor-sentence-tag {
+    display: inline-block !important;
+    padding: 0 5px !important;
+    border-radius: 4px !important;
+    font-size: calc(10px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 700 !important;
+    line-height: 1.45 !important;
+    white-space: nowrap !important;
+    border: 1px solid color-mix(in srgb, currentColor 18%, transparent) !important;
+    opacity: 0.78 !important;
+}
+
+.blai-floor-sentence-line.is-after .blai-floor-sentence-tag {
+    border-color: color-mix(in srgb, var(--accent-color, #2563eb) 42%, transparent) !important;
+    color: var(--accent-color, #2563eb) !important;
+    opacity: 0.95 !important;
+}
+
+.blai-floor-sentence-text {
+    min-width: 0 !important;
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
+}
+
+.blai-floor-sentence-del {
+    text-decoration: line-through !important;
+    background: rgba(220, 38, 38, 0.16) !important;
+    border-radius: 3px !important;
+    padding: 0 2px !important;
+    opacity: 0.88 !important;
+}
+
+.blai-floor-sentence-ins {
+    text-decoration: none !important;
+    font-weight: 700 !important;
+    background: color-mix(in srgb, var(--accent-color, #2563eb) 18%, transparent) !important;
+    border-radius: 3px !important;
+    padding: 0 2px !important;
+}
+
+.blai-floor-sentence-kept {
+    font-weight: 600 !important;
+    opacity: 0.9 !important;
+}
+
+.blai-floor-sentence-empty {
+    opacity: 0.68 !important;
+    font-style: italic !important;
 }
 
 .blai-floor-inline-editor {
-    flex: 1 1 100% !important;
-    display: flex !important;
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto auto !important;
     align-items: center !important;
-    gap: 6px !important;
-    margin-top: 4px !important;
+    gap: 5px !important;
+    margin-top: 5px !important;
+}
+
+.blai-floor-inline-editor > button {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    margin: 0 !important;
+    padding: 4px 8px !important;
 }
 
 .blai-floor-inline-input {
-    flex: 1 1 auto !important;
-    min-width: 120px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 28px !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
     padding: 4px 8px !important;
     border-radius: 6px !important;
     border: 1px solid color-mix(in srgb, currentColor 24%, transparent) !important;

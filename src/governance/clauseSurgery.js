@@ -397,6 +397,94 @@ function buildClauseHitFingerprint(ruleKey, clauseBody, matchedSpan) {
     return `surgery:${fnv1a32(`${ruleKey}|${clauseBody}|${matchedSpan}`).toString(16)}`;
 }
 
+const SENTENCE_END_PUNCT = new Set(['。', '！', '？', '!', '?']);
+const SENTENCE_CLOSE_QUOTES = new Set(['”', '」', '』', '"', '’', "'"]);
+
+function isSentenceStartBoundary(text, pos) {
+    if (pos <= 0) return true;
+    const prev = text[pos - 1];
+    if (prev === '\n' || prev === '\r' || SENTENCE_END_PUNCT.has(prev)) return true;
+    if (SENTENCE_CLOSE_QUOTES.has(prev) && pos >= 2 && SENTENCE_END_PUNCT.has(text[pos - 2])) return true;
+    return false;
+}
+
+/**
+ * Extracts the complete containing sentence around `[start, end)` together with both the
+ * before-edit and after-edit segments (respecting boundary punctuation trims) for the
+ * floor drawer's expandable "全句" context view.
+ *
+ * @param {string} text
+ * @param {number} start
+ * @param {number} end
+ * @param {string} [replacement='']
+ * @param {{ leftTrim?: number, rightTrim?: number, maxRadius?: number }} [options={}]
+ * @returns {{ beforePrefix: string, beforeMatch: string, beforeSuffix: string, afterPrefix: string, afterReplacement: string, afterSuffix: string } | null}
+ */
+export function buildHitSentenceContext(text, start, end, replacement = '', options = {}) {
+    const source = String(text ?? '');
+    if (!source || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > source.length) {
+        return null;
+    }
+    const maxRadius = Math.max(24, Number(options.maxRadius) || 110);
+    const minLeft = Math.max(0, start - maxRadius);
+    const maxRight = Math.min(source.length, end + maxRadius);
+
+    let sentStart = start;
+    while (sentStart > minLeft && !isSentenceStartBoundary(source, sentStart)) {
+        sentStart -= 1;
+    }
+
+    let sentEnd = end;
+    let reachedNaturalEnd = false;
+    while (sentEnd < maxRight) {
+        const ch = source[sentEnd];
+        if (ch === '\n' || ch === '\r') {
+            reachedNaturalEnd = true;
+            break;
+        }
+        if (SENTENCE_END_PUNCT.has(ch)) {
+            sentEnd += 1;
+            while (sentEnd < maxRight && (SENTENCE_END_PUNCT.has(source[sentEnd]) || source[sentEnd] === '…')) {
+                sentEnd += 1;
+            }
+            while (sentEnd < maxRight && SENTENCE_CLOSE_QUOTES.has(source[sentEnd])) {
+                sentEnd += 1;
+            }
+            reachedNaturalEnd = true;
+            break;
+        }
+        sentEnd += 1;
+    }
+    if (sentEnd >= source.length) reachedNaturalEnd = true;
+
+    const clippedLeft = sentStart > 0 && !isSentenceStartBoundary(source, sentStart);
+    const clippedRight = sentEnd < source.length && !reachedNaturalEnd;
+
+    let rawPrefix = source.slice(sentStart, start);
+    let rawSuffix = source.slice(end, sentEnd);
+    const beforeMatch = source.slice(start, end);
+
+    const trimLead = rawPrefix.match(/^[\t ]+/);
+    if (trimLead) rawPrefix = rawPrefix.slice(trimLead[0].length);
+    const trimTrail = rawSuffix.match(/[\t ]+$/);
+    if (trimTrail) rawSuffix = rawSuffix.slice(0, rawSuffix.length - trimTrail[0].length);
+
+    const leftEllipsis = clippedLeft ? '…' : '';
+    const rightEllipsis = clippedRight ? '…' : '';
+
+    const leftTrim = Math.max(0, Math.min(rawPrefix.length, Number(options.leftTrim) || 0));
+    const rightTrim = Math.max(0, Math.min(rawSuffix.length, Number(options.rightTrim) || 0));
+
+    return {
+        beforePrefix: `${leftEllipsis}${rawPrefix}`,
+        beforeMatch,
+        beforeSuffix: `${rawSuffix}${rightEllipsis}`,
+        afterPrefix: `${leftEllipsis}${leftTrim > 0 ? rawPrefix.slice(0, rawPrefix.length - leftTrim) : rawPrefix}`,
+        afterReplacement: String(replacement ?? ''),
+        afterSuffix: `${rightTrim > 0 ? rawSuffix.slice(rightTrim) : rawSuffix}${rightEllipsis}`,
+    };
+}
+
 /**
  * Executes Clause-Level Surgical Excision on a single editable prose segment.
  * Supports tracked ranges projection, densityGate, per-hit floorPins (ignore / manual text),
@@ -537,6 +625,7 @@ export function applyClauseSurgeryToSegment(segmentText, processor, options = {}
                 matchedText: clause.bodyText + clause.trailingPunct,
                 replacementText: clause.bodyText + clause.trailingPunct,
                 snippet: clause.bodyText + clause.trailingPunct,
+                sentenceContext: buildHitSentenceContext(source, clause.bodyStart, clause.end, clause.bodyText + clause.trailingPunct),
                 isIgnored: true,
                 canSwap: false,
                 poolCandidates: [],
@@ -561,6 +650,7 @@ export function applyClauseSurgeryToSegment(segmentText, processor, options = {}
                 replacementText: customText,
                 manualText: customText,
                 snippet: clause.bodyText + clause.trailingPunct,
+                sentenceContext: buildHitSentenceContext(source, clause.bodyStart, clause.end, customText),
                 isIgnored: false,
                 canSwap: false,
                 poolCandidates: [],
@@ -627,6 +717,7 @@ export function applyClauseSurgeryToSegment(segmentText, processor, options = {}
             replacementText: replacement.trim(),
             actionNote,
             snippet: clause.bodyText + clause.trailingPunct,
+            sentenceContext: buildHitSentenceContext(source, editStart, editEnd, replacement),
             isIgnored: false,
             canSwap: false,
             poolCandidates: [],

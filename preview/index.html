@@ -104,7 +104,7 @@
   <main>
     <header>
       <h1 id="plugin-name">净化工坊（ST-Purifier）</h1>
-      <span class="version" id="plugin-version">v1.4.3</span>
+      <span class="version" id="plugin-version">v1.4.4</span>
     </header>
 
     <section>
@@ -117,6 +117,7 @@
     <section>
       <h2>最近更新记录</h2>
       <ul>
+        <li><strong>1.4.4（2026-12-24）</strong>：楼层折叠透明摘要条最右侧常驻「<code>透视</code>」快捷按钮，无需展开明细即可一键查看修改对照（且不误触展开抽屉）；将楼层单条明细「<code>手改</code>」行内编辑器改为弹性自适应网格，彻底修复 360px 窄屏下「<code>取消</code>」按钮被挤出屏幕的问题；在「<code>手改</code>」前新增「<code>全句</code>」展开开关，点击即可就地查看改前与改后的完整句子高亮对比。</li>
         <li><strong>1.4.3（2026-12-24）</strong>：修复「全篇润色」请求仍强制下发 <code>response_format: { type: "json_object" }</code> 导致副模型把正文输出成字面 <code>\n\n</code> 乱码的根因，并增加 JSON 包装解包与异常字面换行还原兜底；全面重制「桌面端（&gt;680px）+ 手机端（360px 精调）」自动切换双布局——手机端隐藏所有滚动条、消除嵌套留白与底部空区、将 6 项全局治理闸门改为紧凑两列、修复副 API 页右侧空列及透视窗 <code>全篇润色</code> 按钮文字重叠、将规则行算子分类移至右侧控制按钮正上方并消除无备注重复显示；桌面端保留清晰可辨的细滚动条与完整文案。</li>
         <li><strong>1.4.2（2026-12-24）</strong>：修复 <code>snapshotAiRewriteTaskSettings</code> 遗漏 <code>rewriteStyleMode</code> 与 <code>fullPassagePromptTemplate</code> 导致「全篇润色」未生效的 Bug，同步将全篇进度提示与状态区分清楚；楼层与透视操作栏拆分为独立的 <code>局部改写</code> 与 <code>全篇润色</code> 双手动按钮（副 API 页面控制默认自动模式并常驻开放全篇提示词编辑）；重构规则编辑弹窗动线为「执行算子 → 备注 → 匹配/替换内容 → 生效位置（必选） → 判定条件（内含 <code>兼容 AI 改写</code> 及紧贴正下方展开的改写要求） → 效果预览」。</li>
         <li><strong>1.4.1（2026-12-24）</strong>：紧急修复 <code>src/events.js</code> 导入 <code>DEFAULT_PUNCTUATION_GOVERNANCE</code> 路径写错导致 SillyTavern 加载扩展报 <code>SyntaxError</code> 的问题，并完成全项目 137 个 ES Module 导入/导出依赖静态校验。</li>

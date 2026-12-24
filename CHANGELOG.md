@@ -4,6 +4,19 @@
 
 ---
 
+## [1.4.4] - 2026-12-24
+
+### 楼层折叠条直达「透视」、修复「手改」按钮溢出并新增单条「全句」改前/改后对比
+* **未展开透明条最右侧直达「透视」（`src/governance/floorBadge.js`、`styles/diff.css`、`styles/responsive.css`）**：
+  * 将「`透视`」按钮从展开后的工具栏移至楼层透明摘要条最右侧（正常态与已撤回态均常驻显示），未展开抽屉时即可一键直接打开对照透视弹窗，点击不误触折叠条展开；展开后的工具栏更清爽紧凑。
+* **修复「手改」行内编辑栏保存/取消错位溢出（`styles/diff.css`、`src/governance/floorBadge.js`）**：
+  * 将 `.blai-floor-inline-editor` 重构为 `grid-template-columns: minmax(0, 1fr) auto auto` 并强制输入框 `min-width: 0; width: 100%; margin: 0`，彻底根除窄屏及主题默认输入框宽度下「`取消`」按钮被挤出卡片与屏幕边界的问题；再次点击「`手改`」可直接收起编辑框。
+* **单条词组替换新增「全句」改前/改后完整句子预览（`src/governance/clauseSurgery.js`、`src/rules/engine.js`、`src/governance/floorBadge.js`、`styles/diff.css`）**：
+  * 引擎在收集每条规则命中（词池平替、直删瘦身、句壳拆解、避敏混淆、分句手术刀及已放行条目）时自动提取完整所在句子的 `sentenceContext`（同步反映删词后的标点拼接）。
+  * 在楼层规则处置条目的「`手改`」按钮正前方新增「`全句`」切换按钮，点一下即可原地展开查看带高亮的「**改前**」与「**改后**」完整句子，再点即收起。
+
+---
+
 ## [1.4.3] - 2026-12-24
 
 ### 修复全篇润色字面 `\n\n` 乱码与桌面/手机（360px）自动识别双布局全面重制

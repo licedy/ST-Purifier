@@ -807,7 +807,7 @@
         box-sizing: border-box !important;
     }
 
-    /* 10. Floor Badge Action Bar @ 360px */
+    /* 10. Floor Badge Action Bar & Hit Rows @ 360px */
     .blai-floor-badge-toolbar {
         gap: 4px !important;
         flex-wrap: nowrap !important;
@@ -818,6 +818,18 @@
         padding: 3px 6px !important;
         font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
         white-space: nowrap !important;
+    }
+
+    .blai-floor-summary-diff-btn {
+        padding: 2px 7px !important;
+        margin: 0 !important;
+        font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
+    }
+
+    .blai-floor-hit-btn {
+        padding: 3px 7px !important;
+        margin: 0 !important;
+        font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
     }
 }
 

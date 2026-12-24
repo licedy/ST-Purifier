@@ -15,6 +15,7 @@ import { applyPunctuationFloodGovernance } from '../governance/punctuationGovern
 import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
 import {
     applyClauseSurgeryToSegment,
+    buildHitSentenceContext,
     compileSkeletonToRegex,
     countNetClauseChars,
     extractLeadingClauseSubject,
@@ -919,6 +920,7 @@ export function applyCompiledReplacementsWithTrackedRanges(originalText, process
                         matchedText: matchText,
                         replacementText: matchText,
                         snippet: buildHitContextSnippet(inputText, sourceStart, sourceEnd),
+                        sentenceContext: buildHitSentenceContext(inputText, sourceStart, sourceEnd, matchText),
                         isIgnored: true,
                         canSwap,
                         swapOffset,
@@ -953,24 +955,6 @@ export function applyCompiledReplacementsWithTrackedRanges(originalText, process
                 continue;
             }
 
-            if (collectHits) {
-                collectedHits.push({
-                    fingerprint,
-                    ruleKey: String(occKey),
-                    ruleName: matchMeta.ruleName,
-                    remark: matchMeta.remark,
-                    operator: matchMeta.operator,
-                    matchedText: matchText,
-                    replacementText: replacement,
-                    ...(hasManual ? { manualText: replacement } : {}),
-                    snippet: buildHitContextSnippet(inputText, sourceStart, sourceEnd),
-                    isIgnored: false,
-                    canSwap,
-                    swapOffset,
-                    poolCandidates: uniquePoolCandidates,
-                });
-            }
-
             out += inputText.slice(cursor, sourceStart);
 
             let leftTrim = 0;
@@ -987,6 +971,28 @@ export function applyCompiledReplacementsWithTrackedRanges(originalText, process
                 if (wantRightTrim > 0 && !protectedRanges.some((range) => currentEnd < range.end && range.start < (currentEnd + wantRightTrim))) {
                     rightTrim = wantRightTrim;
                 }
+            }
+
+            if (collectHits) {
+                collectedHits.push({
+                    fingerprint,
+                    ruleKey: String(occKey),
+                    ruleName: matchMeta.ruleName,
+                    remark: matchMeta.remark,
+                    operator: matchMeta.operator,
+                    matchedText: matchText,
+                    replacementText: replacement,
+                    ...(hasManual ? { manualText: replacement } : {}),
+                    snippet: buildHitContextSnippet(inputText, sourceStart, sourceEnd),
+                    sentenceContext: buildHitSentenceContext(inputText, sourceStart, sourceEnd, replacement, {
+                        leftTrim,
+                        rightTrim,
+                    }),
+                    isIgnored: false,
+                    canSwap,
+                    swapOffset,
+                    poolCandidates: uniquePoolCandidates,
+                });
             }
 
             out += replacement;

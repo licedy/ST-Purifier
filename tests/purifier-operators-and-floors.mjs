@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildFlavorWorkshopRulePack, DEFAULT_PURIFIER_PRESET_NAME } from '../src/governance/flavorPresets.js';
+import { buildHitSentenceContext } from '../src/governance/clauseSurgery.js';
 import { obfuscateMatchedWord } from '../src/governance/obfuscate.js';
 import { scanGovernanceRadar } from '../src/governance/radar.js';
 import {
@@ -926,6 +927,55 @@ test('v1.4.3: Full-passage disables json_object response_format, repairs literal
     assert.equal(detectViewportLayout({ innerWidth: 681 }), 'desktop');
     assert.equal(detectViewportLayout({ innerWidth: 1280 }), 'desktop');
 });
+
+test('v1.4.4: Floor hits attach complete before/after sentenceContext for word replacement, word deletion, and clause surgery', () => {
+    const prose = '窗外雨声渐密。她往后靠去，尾椎骨抵在温热的木栏上，又死死攥住了他的袖口。屋檐水珠连成一线。';
+    const idx = prose.indexOf('尾椎骨');
+    const sc = buildHitSentenceContext(prose, idx, idx + '尾椎骨'.length, '腰眼');
+    assert.ok(sc);
+    assert.equal(sc.beforePrefix, '她往后靠去，');
+    assert.equal(sc.beforeMatch, '尾椎骨');
+    assert.equal(sc.beforeSuffix, '抵在温热的木栏上，又死死攥住了他的袖口。');
+    assert.equal(sc.afterReplacement, '腰眼');
+    assert.equal(`${sc.afterPrefix}${sc.afterReplacement}${sc.afterSuffix}`, '她往后靠去，腰眼抵在温热的木栏上，又死死攥住了他的袖口。');
+
+    // End-to-end via inspectScopedFloorGovernance
+    const rules = [
+        {
+            name: '人体词汇',
+            enabled: true,
+            subRules: [
+                { operator: 'hash_pool', mode: 'text', targets: ['尾椎骨'], replacements: ['腰眼'], enabled: true },
+                { operator: 'word_delete', mode: 'text', targets: ['死死'], replacements: [''], enabled: true },
+            ],
+        },
+    ];
+    const inspected = inspectScopedFloorGovernance(`<context>${prose}</context>`, {
+        ...baseScopeSettings,
+        rules,
+    });
+    assert.equal(inspected.hits.length, 2);
+
+    const replaceHit = inspected.hits.find((h) => h.matchedText === '尾椎骨');
+    assert.ok(replaceHit?.sentenceContext);
+    assert.equal(
+        `${replaceHit.sentenceContext.beforePrefix}${replaceHit.sentenceContext.beforeMatch}${replaceHit.sentenceContext.beforeSuffix}`,
+        '她往后靠去，尾椎骨抵在温热的木栏上，又死死攥住了他的袖口。',
+    );
+    assert.equal(
+        `${replaceHit.sentenceContext.afterPrefix}${replaceHit.sentenceContext.afterReplacement}${replaceHit.sentenceContext.afterSuffix}`,
+        '她往后靠去，腰眼抵在温热的木栏上，又死死攥住了他的袖口。',
+    );
+
+    const deleteHit = inspected.hits.find((h) => h.matchedText === '死死');
+    assert.ok(deleteHit?.sentenceContext);
+    assert.equal(deleteHit.sentenceContext.afterReplacement, '');
+    assert.equal(
+        `${deleteHit.sentenceContext.afterPrefix}${deleteHit.sentenceContext.afterSuffix}`,
+        '她往后靠去，尾椎骨抵在温热的木栏上，又攥住了他的袖口。',
+    );
+});
+
 
 
 

@@ -198,6 +198,35 @@ function formatHitMetaCaption(opLabel, ruleCaption) {
     return `${cleanOp} · ${cleanRule}`;
 }
 
+function buildSentencePreviewHtml(hit, ignored) {
+    const sc = hit?.sentenceContext;
+    if (!sc || !sc.beforeMatch) return '';
+    const beforeHtml = `${escapeHtml(sc.beforePrefix || '')}<del class="blai-floor-sentence-del">${escapeHtml(sc.beforeMatch)}</del>${escapeHtml(sc.beforeSuffix || '')}`;
+    let afterHtml = '';
+    if (ignored) {
+        afterHtml = `${escapeHtml(sc.beforePrefix || '')}<span class="blai-floor-sentence-kept">${escapeHtml(sc.beforeMatch)}</span>${escapeHtml(sc.beforeSuffix || '')}`;
+    } else if (sc.afterReplacement) {
+        afterHtml = `${escapeHtml(sc.afterPrefix || '')}<ins class="blai-floor-sentence-ins">${escapeHtml(sc.afterReplacement)}</ins>${escapeHtml(sc.afterSuffix || '')}`;
+    } else {
+        const joined = `${sc.afterPrefix || ''}${sc.afterSuffix || ''}`.trim();
+        afterHtml = joined
+            ? `${escapeHtml(sc.afterPrefix || '')}${escapeHtml(sc.afterSuffix || '')}`
+            : '<span class="blai-floor-sentence-empty">（该整句已切除）</span>';
+    }
+    return `
+        <div class="blai-floor-sentence-box" hidden>
+            <div class="blai-floor-sentence-line is-before">
+                <span class="blai-floor-sentence-tag">改前</span>
+                <span class="blai-floor-sentence-text">${beforeHtml}</span>
+            </div>
+            <div class="blai-floor-sentence-line is-after">
+                <span class="blai-floor-sentence-tag">改后</span>
+                <span class="blai-floor-sentence-text">${afterHtml}</span>
+            </div>
+        </div>
+    `;
+}
+
 function renderRuleHitRow(index, hit) {
     const ignored = isHitIgnoredFlag(hit);
     const isManual = Boolean(hit.isManual || hit.manualText !== undefined);
@@ -216,6 +245,7 @@ function renderRuleHitRow(index, hit) {
         || Number(hit.candidateCount) > 1,
     );
     const canSwap = !ignored && hasMultipleCandidates && hit.operator !== 'clause_surgery' && hit.operator !== 'word_delete';
+    const sentencePreviewHtml = buildSentencePreviewHtml(hit, ignored);
 
     const metaHtml = canJumpRule
         ? `<button type="button" class="blai-floor-hit-meta blai-floor-jump-rule" data-rule-index="${hit.ruleIndex}" data-subrule-index="${hit.subRuleIndex}" title="点击直接编辑该条规则">${escapeHtml(metaCaption)}${isManual ? ' · 手改' : ''}</button>`
@@ -223,6 +253,9 @@ function renderRuleHitRow(index, hit) {
 
     const swapBtn = canSwap
         ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-swap" data-index="${index}" data-fingerprint="${fp}" title="切换下一个候选词">↻ 换词</button>`
+        : '';
+    const sentenceBtn = sentencePreviewHtml
+        ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-sentence" data-index="${index}" data-fingerprint="${fp}" aria-expanded="false" title="查看改前与改后的完整句子">全句</button>`
         : '';
     const editBtn = !ignored
         ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-edit" data-index="${index}" data-fingerprint="${fp}" data-current="${escapeHtml(afterRaw)}" title="手动修改本处文本">手改</button>`
@@ -243,9 +276,11 @@ function renderRuleHitRow(index, hit) {
             </div>
             <div class="blai-floor-hit-actions">
                 ${swapBtn}
+                ${sentenceBtn}
                 ${editBtn}
                 ${toggleIgnoreBtn}
             </div>
+            ${sentencePreviewHtml}
         </div>
     `;
 }
@@ -337,16 +372,18 @@ function renderBadgeMarkup(index, summary) {
         ? `<div class="blai-floor-ai-error">${summary.aiStyleMode === 'targeted' ? '局部改写失败' : '全篇润色失败'}：${escapeHtml(summary.aiErrorMessage)}</div>`
         : '';
 
+    const summaryDiffBtn = `<button type="button" class="blai-floor-open-diff blai-floor-summary-diff-btn" data-index="${index}" title="直接打开本楼对照透视">透视</button>`;
+
     if (summary.isReverted) {
         return `
             <summary class="blai-floor-badge-summary">
                 <span class="blai-floor-badge-kicker">${kickerHtml}</span>
+                ${summaryDiffBtn}
             </summary>
             <div class="blai-floor-badge-body">
                 <div class="blai-floor-badge-toolbar">
                     <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
                     ${renderAiPolishButtonsHtml(index, aiUi)}
-                    <button type="button" class="blai-floor-open-diff" data-index="${index}">透视</button>
                 </div>
                 ${aiErrorBannerHtml}
                 <div class="blai-floor-badge-empty">已恢复原文显示。</div>
@@ -427,11 +464,11 @@ function renderBadgeMarkup(index, summary) {
     return `
         <summary class="blai-floor-badge-summary">
             <span class="blai-floor-badge-kicker">${kickerHtml}</span>
+            ${summaryDiffBtn}
         </summary>
         <div class="blai-floor-badge-body">
             <div class="blai-floor-badge-toolbar">
                 ${renderAiPolishButtonsHtml(index, aiUi)}
-                <button type="button" class="blai-floor-open-diff" data-index="${index}">透视</button>
                 <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
                 ${clearPinsBtn}
             </div>
@@ -567,6 +604,22 @@ export function bindFloorBadgeEvents() {
             refreshBadgeAndDiffAtIndex(index);
         });
 
+    // 3.5 Per-hit full-sentence context toggle ("全句") -> shows full sentence before & after
+    $(document)
+        .off('click.blai-floor-hit-sentence', '.blai-floor-hit-sentence')
+        .on('click.blai-floor-hit-sentence', '.blai-floor-hit-sentence', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const $btn = $(this);
+            const $box = $btn.closest('.blai-floor-hit-row').find('.blai-floor-sentence-box').first();
+            if (!$box.length) return;
+            const boxEl = $box[0];
+            const willOpen = Boolean(boxEl.hidden);
+            boxEl.hidden = !willOpen;
+            $btn.toggleClass('is-active', willOpen);
+            $btn.attr('aria-expanded', willOpen ? 'true' : 'false');
+        });
+
     // 4. Per-hit inline manual replacement ("手改") -> zero window.prompt, inline input right inside the row
     $(document)
         .off('click.blai-floor-hit-edit', '.blai-floor-hit-edit')
@@ -578,7 +631,12 @@ export function bindFloorBadgeEvents() {
             const fingerprint = String($btn.attr('data-fingerprint') || '').trim();
             const currentVal = String($btn.attr('data-current') ?? '');
             const $row = $btn.closest('.blai-floor-hit-row');
-            if (!$row.length || $row.find('.blai-floor-inline-editor').length) return;
+            if (!$row.length) return;
+            const $existingEditor = $row.find('.blai-floor-inline-editor');
+            if ($existingEditor.length) {
+                $existingEditor.remove();
+                return;
+            }
 
             const editorHtml = `
                 <div class="blai-floor-inline-editor">
