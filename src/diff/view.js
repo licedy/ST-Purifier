@@ -2,6 +2,7 @@ import { extensionName } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
 import { getMessageDomNode, resolveMessageIndexFromDomNode, isTrackableMessageDomNode } from '../dom/message.js';
 import { isAssistantMessage, getLatestTrackableDiffIndices } from './tracking.js';
+import { cleanupStrayFloorBadges, ensureMessageFloorBadge } from '../governance/floorBadge.js';
 
 // Owns only live Diff-button DOM projection; visibility comes from tracking and settings.
 export function ensureMessageDiffButton(index, messageNode) {
@@ -10,13 +11,13 @@ export function ensureMessageDiffButton(index, messageNode) {
     const msg = Array.isArray(chat) ? chat[index] : null;
 
     if (!isAssistantMessage(msg) || !isTrackableMessageDomNode(messageNode)) {
-        messageNode.querySelectorAll?.('.blai-diff-btn').forEach(btn => btn.remove());
+        messageNode.querySelectorAll?.('.blai-diff-btn, .blai-floor-badge').forEach(btn => btn.remove());
         return;
     }
 
     const nodeIndex = resolveMessageIndexFromDomNode(messageNode);
     if (nodeIndex !== index) {
-        messageNode.querySelectorAll?.('.blai-diff-btn').forEach(btn => btn.remove());
+        messageNode.querySelectorAll?.('.blai-diff-btn, .blai-floor-badge').forEach(btn => btn.remove());
         return;
     }
 
@@ -78,6 +79,8 @@ export function ensureMessageDiffButton(index, messageNode) {
             existingBottom.setAttribute('data-index', String(index));
         }
     }
+
+    ensureMessageFloorBadge(index, messageNode);
 }
 
 function cleanupStrayDiffButtons(trackedSet) {
@@ -87,6 +90,7 @@ function cleanupStrayDiffButtons(trackedSet) {
         const nodeIndex = resolveMessageIndexFromDomNode(mesNode);
         if (!trackedSet.has(index) || nodeIndex !== index || !isTrackableMessageDomNode(mesNode)) button.remove();
     });
+    cleanupStrayFloorBadges(trackedSet);
 }
 
 /**

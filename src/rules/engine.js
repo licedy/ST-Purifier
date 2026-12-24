@@ -11,6 +11,7 @@ import { hasAdvancedGovernance, normalizeSubRuleGovernance } from './model.js';
 import { computeTextFingerprint, pickDeterministicFromPool } from '../governance/hash.js';
 import { collectDialogueRanges, isRangeOverlappingAny } from '../governance/dialogue.js';
 import { isMatchProtectedByWords, stitchDeletedBoundary } from '../governance/punctuation.js';
+import { applyPunctuationFloodGovernance } from '../governance/punctuationGovernance.js';
 
 // Final Program and temporary streaming replacement owner; callers own mutation and persistence.
 
@@ -959,5 +960,21 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
     } else if (trackedRanges.length !== ranges.length) {
         valid = false;
     }
+
+    if (scopeSettings?.punctuationGovernanceEnabled === true
+        && !options.streamingChoices
+        && options.skipPunctuationGovernance !== true) {
+        const punctResult = applyPunctuationFloodGovernance(output, scopeSettings, {
+            trackedRanges,
+            useZhVariantCompat: options.useZhVariantCompat === true,
+            zhVariantOptions: options.zhVariantOptions,
+        });
+        return {
+            text: punctResult.text,
+            ranges: punctResult.ranges,
+            valid: valid && punctResult.valid,
+        };
+    }
+
     return { text: output, ranges: trackedRanges, valid };
 }

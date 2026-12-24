@@ -15,6 +15,7 @@ import { recordAiRewriteDebug } from './debug.js';
 import { generationLifecycle } from '../host/generationLifecycle.js';
 import { trimCopiedBoundaryDialogue } from './boundaryDialogue.js';
 import { trimAddedNarrationCopies } from './narrationCopies.js';
+import { validateAndGuardAiReplacements } from '../governance/aiGuard.js';
 
 // Owns Original-based AI/fallback composition, the final normal Program pass,
 // manual tail preservation, and the atomic message/Swipe + branch-provenance commit.
@@ -180,18 +181,39 @@ function applyRewritePlan(task, selectedReplacements, mode) {
         generationId: task.generationId || '', index: task.index, count: rejectedCopies.length,
         reason: 'Interior source-quote copy; original target retained to preserve facts.',
     }, 'warn');
-    const guarded = mode === 'ai' ? trimAddedNarrationCopies(originalText, dialogueGuard.replacements)
+    const narrationGuarded = mode === 'ai' ? trimAddedNarrationCopies(originalText, dialogueGuard.replacements)
         : dialogueGuard;
-    if (guarded.removedCount && mode === 'ai') recordAiRewriteDebug('added-narration-copy-trimmed', {
-        generationId: task.generationId || '', index: task.index, removedCount: guarded.removedCount,
+    if (narrationGuarded.removedCount && mode === 'ai') recordAiRewriteDebug('added-narration-copy-trimmed', {
+        generationId: task.generationId || '', index: task.index, removedCount: narrationGuarded.removedCount,
     });
+    const aiQualityGuard = mode === 'ai'
+        ? validateAndGuardAiReplacements(originalText, narrationGuarded.replacements, task.settings)
+        : { replacements: narrationGuarded.replacements, rejectedCount: 0, sanitizedCount: 0, details: [] };
+    if (mode === 'ai' && (aiQualityGuard.rejectedCount > 0 || aiQualityGuard.sanitizedCount > 0)) {
+        recordAiRewriteDebug('ai-quality-guard', {
+            generationId: task.generationId || '',
+            index: task.index,
+            rejectedCount: aiQualityGuard.rejectedCount,
+            sanitizedCount: aiQualityGuard.sanitizedCount,
+            details: aiQualityGuard.details,
+        }, aiQualityGuard.rejectedCount > 0 ? 'warn' : 'debug');
+    }
+    const guarded = { replacements: aiQualityGuard.replacements };
+    const isGuardedRejection = (item) => item.strategy === 'boundary-dialogue-rejected'
+        || String(item.strategy || '').startsWith('ai-guard-');
+    const totalRejectedCount = guarded.replacements.filter(isGuardedRejection).length;
     const aiUnchanged = mode === 'ai' ? guarded.replacements
-        .filter(item => item.strategy === 'boundary-dialogue-rejected'
+        .filter((item) => isGuardedRejection(item)
             || item.rewritten === originalText.slice(item.start, item.end))
-        .map(item => ({ start: item.start, end: item.end,
-            reason: item.strategy === 'boundary-dialogue-rejected' ? 'boundary-risk' : 'unchanged' })) : [];
-    const unchangedCount = mode === 'ai' ? guarded.replacements.filter(item =>
-        item.strategy !== 'boundary-dialogue-rejected'
+        .map((item) => ({
+            start: item.start,
+            end: item.end,
+            reason: item.strategy === 'boundary-dialogue-rejected'
+                ? 'boundary-risk'
+                : (String(item.strategy || '').startsWith('ai-guard-') ? 'ai-guard' : 'unchanged'),
+        })) : [];
+    const unchangedCount = mode === 'ai' ? guarded.replacements.filter((item) =>
+        !isGuardedRejection(item)
         && item.rewritten === originalText.slice(item.start, item.end)).length : 0;
     const composition = applyResolvedReplacements(originalText, guarded.replacements);
     // Run only normal Program rules on the composition, never temporary streaming replacements.
@@ -217,7 +239,7 @@ function applyRewritePlan(task, selectedReplacements, mode) {
     if (finalText === currentText && messageStagesEqual(previous, desiredStage)) {
         if (task.automatic === true) generationLifecycle.clearStreamingProgram(task.generationId);
         recordAiRewriteDebug('apply-skip', { reason: 'no-text-change', generationId: task.generationId || '' }, 'warn');
-        return { appliedCount: 0, rejectedCount: rejectedCopies.length, unchangedCount, reason: 'no-text-change' };
+        return { appliedCount: 0, rejectedCount: totalRejectedCount, unchangedCount, reason: 'no-text-change' };
     }
     const commitResult = commitRewriteText(task, {
         currentText,
@@ -238,13 +260,13 @@ function applyRewritePlan(task, selectedReplacements, mode) {
     recordAiRewriteDebug('apply-success', {
         generationId: task.generationId || '',
         index: task.index,
-        appliedCount: selectedItems.length - rejectedCopies.length,
-        rejectedCount: rejectedCopies.length,
+        appliedCount: Math.max(0, selectedItems.length - totalRejectedCount),
+        rejectedCount: totalRejectedCount,
         strategies: guarded.replacements.map((replacement) => replacement.strategy),
         beforeLength: currentText.length,
         afterLength: finalText.length,
     });
-    return { appliedCount: selectedItems.length - rejectedCopies.length, rejectedCount: rejectedCopies.length, unchangedCount, committed: true, reason: '' };
+    return { appliedCount: Math.max(0, selectedItems.length - totalRejectedCount), rejectedCount: totalRejectedCount, unchangedCount, committed: true, reason: '' };
 }
 
 export function applyAcceptedRewrites(task, accepted) {

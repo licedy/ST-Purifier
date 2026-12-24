@@ -4,6 +4,26 @@
 
 ---
 
+## [4.4.0] - 2026-12-23
+
+### 全链路高阶治理、防复油二次校验与楼层尾诊断角标
+* **标点防泛滥治理（`src/governance/punctuationGovernance.js`、`src/rules/engine.js`）**：
+  * 严格运行于两级嵌套可编辑作用域内，自动跳过引号对白、`<status>` 等受保护标签及 `⟦...⟧` 美化正则块，同时完整投影追踪区间。
+  * 自动规整连续冗余标点（`————`→`——`、`………`→`……`、`！！！`→`！`），并按单楼层上限平滑降级超量破折号、省略号与感叹号，同步覆盖正文程序净化与 Prompt 防传染通道。
+* **跨楼层复读雷达与 Prompt 防传染裁减（`src/governance/crossFloorRadar.js`、`src/governance/promptChannel.js`）**：
+  * 在最近 4 条助手楼层窗口内检测**跨层起手复读**、**跨层收尾复读**与**跨层高频旁白套路**（自动跳过用户消息、受保护标签与引号台词）。
+  * 在 `CHAT_COMPLETION_PROMPT_READY` 内存中确定性裁减较早重复楼层的重复起手/收尾模板（始终完整保留最新楼层与状态栏），阻断复读滚雪球且维持前缀缓存稳定。
+* **副 API 改写防幻觉与防复油二次校验（`src/governance/aiGuard.js`、`src/aiRewrite/apply.js`、`src/aiRewrite/task.js`）**：
+  * 在副模型结果写回前自动校验：拦截字数异常暴走（`ai-guard-length-rejected`）、意外整句清空（`ai-guard-empty-rejected`）与新引入的油腻套词（`ai-guard-oil-rejected`），安全回退原文并计入透视窗未改写记录；对副模型凭空新增的破折号自动降级为逗号。
+* **楼层尾轻量折叠角标与单处忽略锁定（`src/governance/floorPins.js`、`src/governance/floorBadge.js`、`src/diff/view.js`、`src/diff/events.js`）**：
+  * 按分支维度（`swipe:N` / `single`）在消息对象持久化单处忽略指纹，并在删除 Swipe 时同步重排索引。
+  * 仅在已净化或命中雷达/跨层复读的追踪楼层尾部（`.mes_text` 外部安全挂载，不污染正文与 DOM 保护）展示可折叠轻量角标，支持一键 **「忽略此处」**、**「恢复已忽略」** 与 **「打开透视窗」**；透视窗顶部雷达面板同步展示跨层复读告警与单处忽略按钮。
+* **净化页高阶治理开关与仓库收尾（`templates/purifier.html`、`src/events.js`、`src/settings/{defaults,migration}.js`）**：
+  * 净化页新增「高阶治理与诊断」卡片，提供标点防泛滥、跨楼层复读雷达、AI 改写二次校验与楼层尾诊断角标四个独立开关。
+  * 清理融合阶段临时参考附件，新增 `tests/governance-advanced.mjs` 覆盖全部高阶治理与边界场景。
+
+---
+
 ## [4.2.0] - 2026-12-23
 
 ### 滤味工坊有机融合：统一文本治理内核

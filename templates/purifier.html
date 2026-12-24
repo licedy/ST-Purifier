@@ -359,6 +359,55 @@
                                         </div>
                                     </section>
 
+                                    <section class="blai-clean-section" aria-labelledby="blai-clean-governance-title">
+                                        <header class="blai-clean-section-header">
+                                            <h2 id="blai-clean-governance-title">高阶治理与诊断</h2>
+                                            <p>基于两级作用域生效，自动跳过引号对话与受保护标签。</p>
+                                        </header>
+                                        <div class="blai-clean-settings-list">
+                                            <div class="blai-clean-setting-row">
+                                                <div>
+                                                    <strong>标点防泛滥治理</strong>
+                                                    <p>自动规整连续标点，并限制单楼层旁白内过量破折号（——）、省略号与感叹号密度。</p>
+                                                </div>
+                                                <button id="blai-punctuation-gov-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="标点防泛滥治理">
+                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                    <span class="blai-switch-state">开启</span>
+                                                </button>
+                                            </div>
+                                            <div class="blai-clean-setting-row">
+                                                <div>
+                                                    <strong>跨楼层复读雷达与防传染</strong>
+                                                    <p>检测近 4 层重复起手、收尾与套路词，并在 Prompt 通道静默裁减旧层重复模板。</p>
+                                                </div>
+                                                <button id="blai-cross-floor-radar-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="跨楼层复读雷达与防传染">
+                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                    <span class="blai-switch-state">开启</span>
+                                                </button>
+                                            </div>
+                                            <div class="blai-clean-setting-row">
+                                                <div>
+                                                    <strong>AI 改写防复油二次校验</strong>
+                                                    <p>写回前自动拦截副模型过度扩写、意外删句或新引入的油腻套词与破折号。</p>
+                                                </div>
+                                                <button id="blai-ai-guard-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="AI 改写防复油二次校验">
+                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                    <span class="blai-switch-state">开启</span>
+                                                </button>
+                                            </div>
+                                            <div class="blai-clean-setting-row">
+                                                <div>
+                                                    <strong>楼层尾轻量诊断角标</strong>
+                                                    <p>在已净化或命中雷达/复读的楼层尾部显示可折叠角标，支持单处忽略与快捷透视。</p>
+                                                </div>
+                                                <button id="blai-floor-badge-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="楼层尾轻量诊断角标">
+                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                    <span class="blai-switch-state">开启</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </section>
+
                                     <section class="blai-clean-danger-zone" aria-labelledby="blai-clean-danger-title">
                                         <header class="blai-clean-danger-header">
                                             <h2 id="blai-clean-danger-title">危险操作</h2>

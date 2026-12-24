@@ -17,6 +17,8 @@ import { bindZhEvents } from './zh/events.js';
 import { bindScopeEvents } from './scope/events.js';
 import { closeScopeTagsModal, renderScopeTagsModal } from './scope/view.js';
 import { bindDiffEvents } from './diff/events.js';
+import { injectDiffButtons } from './diff/view.js';
+import { bindFloorBadgeEvents } from './governance/floorBadge.js';
 import { bindDeepCleanEvents } from './deepClean/events.js';
 import { bindComposerButtonAiRewriteEvent, updateComposerButtonSetting } from './aiRewrite/composerButton.js';
 import { bindFeedbackEvents } from './feedback/events.js';
@@ -128,6 +130,21 @@ export function bindEvents() {
     };
     syncPromptChannelToggle();
 
+    const syncGovernanceSwitch = (selector, enabled, label) => {
+        $(selector)
+            .attr('aria-pressed', String(enabled))
+            .attr('title', enabled ? `关闭${label}` : `开启${label}`)
+            .find('.blai-switch-state')
+            .text(enabled ? '开启' : '关闭');
+    };
+    const syncAllGovernanceSwitches = () => {
+        syncGovernanceSwitch('#blai-punctuation-gov-toggle', settings.punctuationGovernanceEnabled !== false, '标点防泛滥治理');
+        syncGovernanceSwitch('#blai-cross-floor-radar-toggle', settings.crossFloorRadarEnabled !== false, '跨楼层复读雷达与防传染');
+        syncGovernanceSwitch('#blai-ai-guard-toggle', settings.aiRewriteGuardEnabled !== false, 'AI 改写防复油二次校验');
+        syncGovernanceSwitch('#blai-floor-badge-toggle', settings.showFloorBadge !== false, '楼层尾轻量诊断角标');
+    };
+    syncAllGovernanceSwitches();
+
     const syncComposerButtonToggle = () => {
         const enabled = settings.showComposerAiRewriteButton === true;
         $('#blai-composer-button-toggle')
@@ -178,6 +195,36 @@ export function bindEvents() {
         syncPromptChannelToggle();
     });
 
+    $(document).off('click', '#blai-punctuation-gov-toggle').on('click', '#blai-punctuation-gov-toggle', function(e) {
+        e.preventDefault();
+        settings.punctuationGovernanceEnabled = settings.punctuationGovernanceEnabled === false;
+        saveSettingsDebounced();
+        syncAllGovernanceSwitches();
+    });
+
+    $(document).off('click', '#blai-cross-floor-radar-toggle').on('click', '#blai-cross-floor-radar-toggle', function(e) {
+        e.preventDefault();
+        settings.crossFloorRadarEnabled = settings.crossFloorRadarEnabled === false;
+        saveSettingsDebounced();
+        syncAllGovernanceSwitches();
+        injectDiffButtons();
+    });
+
+    $(document).off('click', '#blai-ai-guard-toggle').on('click', '#blai-ai-guard-toggle', function(e) {
+        e.preventDefault();
+        settings.aiRewriteGuardEnabled = settings.aiRewriteGuardEnabled === false;
+        saveSettingsDebounced();
+        syncAllGovernanceSwitches();
+    });
+
+    $(document).off('click', '#blai-floor-badge-toggle').on('click', '#blai-floor-badge-toggle', function(e) {
+        e.preventDefault();
+        settings.showFloorBadge = settings.showFloorBadge === false;
+        saveSettingsDebounced();
+        syncAllGovernanceSwitches();
+        injectDiffButtons();
+    });
+
     $(document).off('click', '.blai-persona-description-protect-toggle').on('click', '.blai-persona-description-protect-toggle', function(e) {
         e.preventDefault();
         settings.protectPersonaDescription = settings.protectPersonaDescription !== true;
@@ -189,6 +236,7 @@ export function bindEvents() {
     bindScopeEvents();
     bindDeepCleanEvents();
     bindDiffEvents();
+    bindFloorBadgeEvents();
     bindThemeEvents();
     bindZhEvents();
     bindAiSettingsEvents();

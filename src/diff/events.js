@@ -22,8 +22,7 @@ import { clearMessageDisplayText, commitCurrentMessageText, getMessageDiffBranch
 import { getMessageDiffMeta, isMessageDiffReverted, setMessageDiffReverted, restoreMessageDiffResult, writeMessageDiffAiStage } from './messageMeta.js';
 import { findRelatedRulesForDiffChange } from './relatedRules.js';
 import { requestManualAiRewriteForMessage } from '../aiRewrite/index.js';
-import { scanGovernanceRadar } from '../governance/radar.js';
-import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
+import { computeFloorDiagnosticSummary } from '../governance/floorBadge.js';
 
 export function recleanseDiffMessageAtIndex(index) {
     const { chat } = getAppContext();
@@ -338,19 +337,33 @@ export function bindDiffEvents() {
         diffRuntimeState.currentMessage = null;
     };
 
-    const buildDiffRadarBannerHtml = (messageText, settings) => {
-        const text = String(messageText || '');
-        if (!text || !settings) return '';
-        const report = scanGovernanceRadar(text, settings, {
-            useZhVariantCompat: settings.zhVariantCompatEnabled === true && isZhDictionaryReady(settings),
-            zhVariantOptions: getZhVariantCompatOptions(settings),
-            maxItems: 24,
-        });
-        if (!report || report.totalHits === 0) return '';
+    const buildDiffRadarBannerHtml = (index, settings) => {
+        const { chat } = getAppContext();
+        if (!Array.isArray(chat) || !settings) return '';
+        const summary = computeFloorDiagnosticSummary(chat, index, settings);
+        if (!summary || (summary.totalAlertCount === 0 && summary.ignoredCount === 0)) return '';
+
+        const monitorHits = summary.radarItems.filter((item) => item.channel === 'monitor').length;
+        const promptOnlyHits = summary.radarItems.filter((item) => item.channel === 'prompt').length;
+        const crossFloorHits = summary.crossFloorItems.length;
         const badges = [];
-        if (report.monitorHits > 0) badges.push(`雷达监测 ${report.monitorHits} 处`);
-        if (report.promptOnlyHits > 0) badges.push(`仅不喂AI ${report.promptOnlyHits} 处`);
-        const itemsHtml = report.items.map((item) => {
+        if (crossFloorHits > 0) badges.push(`跨层复读 ${crossFloorHits} 处`);
+        if (monitorHits > 0) badges.push(`雷达监测 ${monitorHits} 处`);
+        if (promptOnlyHits > 0) badges.push(`仅不喂AI ${promptOnlyHits} 处`);
+        if (summary.ignoredCount > 0) badges.push(`已忽略 ${summary.ignoredCount} 处`);
+
+        const crossItemsHtml = summary.crossFloorItems.map((item) => `
+            <div class="blai-diff-radar-item">
+                <div class="blai-diff-radar-item-head">
+                    <span class="blai-diff-radar-tag blai-diff-radar-tag-cross">${escapeHtml(item.label || '跨层复读')}</span>
+                    <strong>${escapeHtml(item.matchedText)}</strong>
+                    <button type="button" class="blai-diff-radar-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="在此楼层忽略该提示">忽略此处</button>
+                </div>
+                <div class="blai-diff-radar-snippet">${escapeHtml(item.snippet)}</div>
+            </div>
+        `).join('');
+
+        const radarItemsHtml = summary.radarItems.map((item) => {
             const channelLabel = item.channel === 'prompt' ? '仅不喂AI' : '雷达监测';
             const subNote = item.remark ? ` · ${escapeHtml(item.remark)}` : '';
             return `
@@ -358,22 +371,29 @@ export function bindDiffEvents() {
                     <div class="blai-diff-radar-item-head">
                         <span class="blai-diff-radar-tag">${channelLabel}</span>
                         <strong>${escapeHtml(item.ruleName)}${subNote}</strong>
+                        <button type="button" class="blai-diff-radar-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="在此楼层忽略该提示">忽略此处</button>
                     </div>
                     <div class="blai-diff-radar-snippet">${escapeHtml(item.snippet)}</div>
                 </div>
             `;
         }).join('');
-        const truncatedNote = report.truncated
-            ? `<div class="blai-diff-radar-snippet">仅展示前 ${report.items.length} 条命中（共 ${report.totalHits} 处）。</div>`
+
+        const restoreIgnoredHtml = summary.ignoredCount > 0
+            ? `<div class="blai-diff-radar-footer"><button type="button" class="blai-diff-radar-clear" data-index="${index}">恢复本楼层已忽略的 ${summary.ignoredCount} 处提示</button></div>`
             : '';
+
+        const headerText = summary.totalAlertCount > 0
+            ? `味觉与复读雷达：命中 ${summary.totalAlertCount} 处`
+            : `味觉与复读雷达：已忽略 ${summary.ignoredCount} 处`;
+
         return `
             <details class="blai-diff-radar-bar">
                 <summary class="blai-diff-radar-summary">
-                    <i class="fas fa-radar fa-satellite-dish" aria-hidden="true"></i>
-                    <span>味觉雷达诊断：命中 ${report.totalHits} 处</span>
-                    <span class="blai-diff-radar-summary-meta">（${badges.join(' · ')}，未自动改动正文，点击展开）</span>
+                    <i class="fas fa-satellite-dish" aria-hidden="true"></i>
+                    <span>${headerText}</span>
+                    <span class="blai-diff-radar-summary-meta">（${badges.join(' · ')}，点击展开）</span>
                 </summary>
-                <div class="blai-diff-radar-list">${itemsHtml}${truncatedNote}</div>
+                <div class="blai-diff-radar-list">${crossItemsHtml}${radarItemsHtml}${restoreIgnoredHtml}</div>
             </details>
         `;
     };
@@ -386,7 +406,7 @@ export function bindDiffEvents() {
         const settings = extension_settings[extensionName];
         const meta = getMessageDiffMeta(msg);
         const mode = settings.diffViewMode || 'snippet';
-        const radarHtml = buildDiffRadarBannerHtml(msg.mes, settings);
+        const radarHtml = buildDiffRadarBannerHtml(index, settings);
         closeDiffRelatedModal();
         syncDiffPreferenceMenuState();
         syncDiffModeToggleState(mode);

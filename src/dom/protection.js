@@ -31,8 +31,10 @@ export const excludedMessageContentSelector = [
     '.swipe_right',
     '.swipeRightBlock',
     '.blai-diff-btn',
+    '.blai-floor-badge',
     '.TH-collapse-code-block-button',
     '[class*="blai-diff"]',
+    '[class*="blai-floor-"]',
 ].join(', ');
 
 export const knownPluginContainerSelector = [
@@ -110,7 +112,7 @@ export function isProtectedNode(node) {
     if (node.closest('.name_text')) return true;
     if (isPersonaDescriptionNode(node)) return true;
     if (shouldProtectReasoningNode(node)) return true;
-    if (node.closest('#blai-purifier-popup, #blai-batch-popup, #blai-deep-clean-workspace, #blai-zh-dictionary-modal, #blai-rule-edit-modal, #blai-rule-transfer-modal, #blai-preset-import-choice-modal, #blai-rule-search-modal, #blai-scope-tags-modal, #blai-diff-modal, #blai-subrule-edit-modal, #blai-loading-overlay')) return true;
+    if (node.closest('#blai-purifier-popup, #blai-batch-popup, #blai-deep-clean-workspace, #blai-zh-dictionary-modal, #blai-rule-edit-modal, #blai-rule-transfer-modal, #blai-preset-import-choice-modal, #blai-rule-search-modal, #blai-scope-tags-modal, #blai-diff-modal, #blai-subrule-edit-modal, #blai-loading-overlay, .blai-floor-badge')) return true;
     if (shouldProtectSkipUserNode(node)) return true;
     if (isKnownPluginContainerNode(node)) return true;
     if (isScriptEditorDialogNode(node)) return true;

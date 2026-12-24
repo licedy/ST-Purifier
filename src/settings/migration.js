@@ -202,6 +202,14 @@ export function ensureSettingsShape() {
     if (settings.skipUserMessages === undefined) settings.skipUserMessages = false;
     if (settings.promptChannelEnabled === undefined) settings.promptChannelEnabled = true;
     settings.promptChannelEnabled = settings.promptChannelEnabled !== false;
+    if (settings.punctuationGovernanceEnabled === undefined) settings.punctuationGovernanceEnabled = true;
+    settings.punctuationGovernanceEnabled = settings.punctuationGovernanceEnabled !== false;
+    if (settings.crossFloorRadarEnabled === undefined) settings.crossFloorRadarEnabled = true;
+    settings.crossFloorRadarEnabled = settings.crossFloorRadarEnabled !== false;
+    if (settings.aiRewriteGuardEnabled === undefined) settings.aiRewriteGuardEnabled = true;
+    settings.aiRewriteGuardEnabled = settings.aiRewriteGuardEnabled !== false;
+    if (settings.showFloorBadge === undefined) settings.showFloorBadge = true;
+    settings.showFloorBadge = settings.showFloorBadge !== false;
     settings.showComposerAiRewriteButton = settings.showComposerAiRewriteButton === true;
     settings.shujukuAutoProgramRewriteEnabled = normalizeShujukuAutoProgramRewriteEnabled(settings.shujukuAutoProgramRewriteEnabled);
     normalizeZhVariantSettings(settings);

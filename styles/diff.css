@@ -640,3 +640,173 @@
     word-break: break-word !important;
 }
 
+.blai-diff-radar-tag-cross {
+    background: color-mix(in srgb, #d97706 16%, transparent) !important;
+    color: #b45309 !important;
+}
+
+.blai-diff-radar-ignore,
+.blai-diff-radar-clear,
+.blai-floor-pin-ignore,
+.blai-floor-clear-pins,
+.blai-floor-open-diff {
+    appearance: none !important;
+    border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35)) !important;
+    background: transparent !important;
+    color: inherit !important;
+    border-radius: 5px !important;
+    padding: 2px 7px !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.4 !important;
+    cursor: pointer !important;
+    white-space: nowrap !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease !important;
+}
+
+.blai-diff-radar-ignore {
+    margin-left: auto !important;
+}
+
+.blai-diff-radar-ignore:hover,
+.blai-diff-radar-clear:hover,
+.blai-floor-pin-ignore:hover,
+.blai-floor-clear-pins:hover,
+.blai-floor-open-diff:hover {
+    background: color-mix(in srgb, var(--accent-color, #4f8a6e) 14%, transparent) !important;
+    border-color: color-mix(in srgb, var(--accent-color, #4f8a6e) 45%, transparent) !important;
+}
+
+.blai-diff-radar-footer {
+    display: flex !important;
+    justify-content: flex-end !important;
+    padding-top: 4px !important;
+}
+
+.blai-floor-badge {
+    margin: 8px 0 4px !important;
+    border: 1px solid color-mix(in srgb, currentColor 16%, transparent) !important;
+    border-radius: 8px !important;
+    background: color-mix(in srgb, currentColor 4%, transparent) !important;
+    font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.45 !important;
+    overflow: hidden !important;
+}
+
+.blai-floor-badge-summary {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px 8px !important;
+    padding: 5px 10px !important;
+    cursor: pointer !important;
+    list-style: none !important;
+    opacity: 0.85 !important;
+    user-select: none !important;
+}
+
+.blai-floor-badge-summary::-webkit-details-marker {
+    display: none !important;
+}
+
+.blai-floor-badge-summary:hover {
+    opacity: 1 !important;
+}
+
+.blai-floor-badge-title {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    font-weight: 600 !important;
+    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
+}
+
+.blai-floor-badge-chips {
+    display: inline-flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+}
+
+.blai-floor-chip {
+    display: inline-flex !important;
+    align-items: center !important;
+    padding: 1px 6px !important;
+    border-radius: 4px !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 500 !important;
+}
+
+.blai-floor-chip-clean {
+    background: rgba(56, 142, 92, 0.16) !important;
+    color: #2e8b57 !important;
+}
+
+.blai-floor-chip-ai {
+    background: rgba(59, 130, 246, 0.16) !important;
+    color: #3b82f6 !important;
+}
+
+.blai-floor-chip-radar {
+    background: rgba(139, 92, 246, 0.16) !important;
+    color: #8b5cf6 !important;
+}
+
+.blai-floor-chip-cross {
+    background: rgba(217, 119, 6, 0.16) !important;
+    color: #d97706 !important;
+}
+
+.blai-floor-chip-muted {
+    background: color-mix(in srgb, currentColor 10%, transparent) !important;
+    opacity: 0.78 !important;
+}
+
+.blai-floor-badge-body {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+    padding: 8px 10px !important;
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent) !important;
+}
+
+.blai-floor-badge-list {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+}
+
+.blai-floor-badge-row {
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    min-width: 0 !important;
+}
+
+.blai-floor-badge-row-main {
+    display: flex !important;
+    align-items: baseline !important;
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+}
+
+.blai-floor-badge-snippet {
+    word-break: break-word !important;
+    opacity: 0.88 !important;
+}
+
+.blai-floor-badge-empty {
+    opacity: 0.76 !important;
+    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
+}
+
+.blai-floor-badge-actions {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+}
+
+

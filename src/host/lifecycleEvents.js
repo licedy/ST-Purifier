@@ -21,6 +21,7 @@ import { handleStreamingToken, injectDiffButtonsStreamingSafe, resetStreamingPro
 import { initDomObserver, initPersonaProtectionObserver } from '../dom/observer.js';
 import { clearPendingShujukuRewrite, markLatestMessageShujukuRewritePending } from '../shujuku/realtime.js';
 import { handlePromptReadyGovernance } from '../governance/promptChannel.js';
+import { deleteMessageFloorPinsSwipe } from '../governance/floorPins.js';
 
 export function initRealtimeInterceptor() {
     generationLifecycle.configure({
@@ -284,7 +285,9 @@ export function bindHostLifecycleEvents() {
         const activeBranchIndex = branchMatch ? Number(branchMatch[1]) : -1;
         const invalidatesActiveBranch = activeBranchIndex >= 0 && deletedSwipeIndex <= activeBranchIndex;
         if (invalidatesActiveBranch) cancelAutomaticGeneration('target-swipe-structure-changed');
-        if (deleteMessageDiffSwipe(msg, deletedSwipeIndex)) {
+        const diffSwipeChanged = deleteMessageDiffSwipe(msg, deletedSwipeIndex);
+        const pinsSwipeChanged = deleteMessageFloorPinsSwipe(msg, deletedSwipeIndex);
+        if (diffSwipeChanged || pinsSwipeChanged) {
             markHostChatDirtyFromIndex(messageId);
             queueIncrementalChatSave();
         }

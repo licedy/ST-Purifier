@@ -5,6 +5,7 @@ import { extensionName } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
 import { applyScopedCompiledReplacements, compileProcessors } from '../rules/engine.js';
 import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
+import { maskCrossFloorRepeatsForPrompt } from './crossFloorRadar.js';
 import { logger } from '../log.js';
 
 function isAssistantPromptEntry(entry) {
@@ -19,14 +20,14 @@ function isAssistantPromptEntry(entry) {
  * @param {Array<object>} messages
  * @param {object} settings
  * @param {{ processors?: Array<object>, useZhVariantCompat?: boolean, zhVariantOptions?: object }} [options={}]
- * @returns {{ scannedCount: number, modifiedCount: number }}
+ * @returns {{ scannedCount: number, modifiedCount: number, maskedCrossFloorClauses?: number }}
  */
 export function applyPromptChannelToMessages(messages, settings = {}, options = {}) {
     if (!Array.isArray(messages) || messages.length === 0) {
-        return { scannedCount: 0, modifiedCount: 0 };
+        return { scannedCount: 0, modifiedCount: 0, maskedCrossFloorClauses: 0 };
     }
     if (settings?.promptChannelEnabled === false) {
-        return { scannedCount: 0, modifiedCount: 0 };
+        return { scannedCount: 0, modifiedCount: 0, maskedCrossFloorClauses: 0 };
     }
 
     const useZhVariantCompat = options.useZhVariantCompat === true;
@@ -39,56 +40,78 @@ export function applyPromptChannelToMessages(messages, settings = {}, options = 
             channel: 'prompt',
         }).dataProcessors;
 
-    if (!processors || processors.length === 0) {
-        return { scannedCount: 0, modifiedCount: 0 };
+    const shouldRunPerMessage = (processors && processors.length > 0)
+        || settings?.punctuationGovernanceEnabled === true;
+    const shouldRunCrossFloor = settings?.crossFloorRadarEnabled !== false;
+
+    if (!shouldRunPerMessage && !shouldRunCrossFloor) {
+        return { scannedCount: 0, modifiedCount: 0, maskedCrossFloorClauses: 0 };
     }
 
     let scannedCount = 0;
-    let modifiedCount = 0;
+    const modifiedIndices = new Set();
 
-    for (let index = 0; index < messages.length; index++) {
-        const entry = messages[index];
-        if (!isAssistantPromptEntry(entry)) continue;
+    if (shouldRunPerMessage) {
+        for (let index = 0; index < messages.length; index++) {
+            const entry = messages[index];
+            if (!isAssistantPromptEntry(entry)) continue;
 
-        const hashSeed = `prompt-msg-${index}`;
-        if (typeof entry.content === 'string' && entry.content) {
-            scannedCount += 1;
-            const cleaned = applyScopedCompiledReplacements(entry.content, processors, settings, {
-                channel: 'prompt',
-                hashSeed,
-                useZhVariantCompat,
-                zhVariantOptions,
-            });
-            if (cleaned !== entry.content) {
-                entry.content = cleaned;
-                modifiedCount += 1;
+            const hashSeed = `prompt-msg-${index}`;
+            if (typeof entry.content === 'string' && entry.content) {
+                scannedCount += 1;
+                const cleaned = applyScopedCompiledReplacements(entry.content, processors, settings, {
+                    channel: 'prompt',
+                    hashSeed,
+                    useZhVariantCompat,
+                    zhVariantOptions,
+                });
+                if (cleaned !== entry.content) {
+                    entry.content = cleaned;
+                    modifiedIndices.add(index);
+                }
+                continue;
             }
-            continue;
-        }
 
-        if (Array.isArray(entry.content)) {
-            let entryModified = false;
-            for (let partIndex = 0; partIndex < entry.content.length; partIndex++) {
-                const part = entry.content[partIndex];
-                if (part && part.type === 'text' && typeof part.text === 'string' && part.text) {
-                    scannedCount += 1;
-                    const cleaned = applyScopedCompiledReplacements(part.text, processors, settings, {
-                        channel: 'prompt',
-                        hashSeed: `${hashSeed}-p${partIndex}`,
-                        useZhVariantCompat,
-                        zhVariantOptions,
-                    });
-                    if (cleaned !== part.text) {
-                        part.text = cleaned;
-                        entryModified = true;
+            if (Array.isArray(entry.content)) {
+                let entryModified = false;
+                for (let partIndex = 0; partIndex < entry.content.length; partIndex++) {
+                    const part = entry.content[partIndex];
+                    if (part && part.type === 'text' && typeof part.text === 'string' && part.text) {
+                        scannedCount += 1;
+                        const cleaned = applyScopedCompiledReplacements(part.text, processors, settings, {
+                            channel: 'prompt',
+                            hashSeed: `${hashSeed}-p${partIndex}`,
+                            useZhVariantCompat,
+                            zhVariantOptions,
+                        });
+                        if (cleaned !== part.text) {
+                            part.text = cleaned;
+                            entryModified = true;
+                        }
                     }
                 }
+                if (entryModified) modifiedIndices.add(index);
             }
-            if (entryModified) modifiedCount += 1;
         }
     }
 
-    return { scannedCount, modifiedCount };
+    let maskedCrossFloorClauses = 0;
+    if (shouldRunCrossFloor) {
+        const crossFloorResult = maskCrossFloorRepeatsForPrompt(messages, settings, {
+            useZhVariantCompat,
+            zhVariantOptions,
+        });
+        maskedCrossFloorClauses = crossFloorResult.maskedClausesCount;
+        if (crossFloorResult.modifiedCount > 0) {
+            return {
+                scannedCount: Math.max(scannedCount, crossFloorResult.modifiedCount),
+                modifiedCount: Math.max(modifiedIndices.size, crossFloorResult.modifiedCount),
+                maskedCrossFloorClauses,
+            };
+        }
+    }
+
+    return { scannedCount, modifiedCount: modifiedIndices.size, maskedCrossFloorClauses };
 }
 
 /**
