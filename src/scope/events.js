@@ -2,6 +2,7 @@
 import { extensionName } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
 import { showToast } from '../ui/notifications.js';
+import { reconcileTrackedChatFloors } from '../chat/cleanse.js';
 import { closeScopeTagsModal, openScopeTagsModal, renderScopeTagsModal } from './view.js';
 import {
     DEFAULT_SCOPE_TAG_GROUP_ID,
@@ -113,6 +114,7 @@ export function bindScopeEvents() {
         settings.twoLevelScopeMigrated = true;
         saveSettingsDebounced();
         renderScopeTagsModal();
+        reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
         return normalized;
     };
 
@@ -123,6 +125,7 @@ export function bindScopeEvents() {
         settings.twoLevelScopeMigrated = true;
         saveSettingsDebounced();
         renderScopeTagsModal();
+        reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
         return normalized;
     };
 
@@ -163,6 +166,7 @@ export function bindScopeEvents() {
         settings.twoLevelScopeMigrated = true;
         saveSettingsDebounced();
         renderScopeTagsModal();
+        reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
         return normalized;
     };
 

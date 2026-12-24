@@ -5,7 +5,13 @@
 import { extensionName } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
 import { rulesUiState, markRulesUiDirty } from './state.js';
-import { hasAdvancedGovernance, isRuleActivationWarningEnabled, normalizeSubRuleGovernance, parseInputToWords } from './model.js';
+import {
+    getOperatorDisplayLabel,
+    hasAdvancedGovernance,
+    isRuleActivationWarningEnabled,
+    normalizeSubRuleGovernance,
+    parseInputToWords,
+} from './model.js';
 import { safeHtml } from '../ui/html.js';
 
 function formatReplacementCandidatePreview(value) {
@@ -32,19 +38,18 @@ function normalizeReplacementList(replacements) {
 function getRulePreviewTagText(mode = 'text') {
     if (mode === 'regex') return '正则';
     if (mode === 'simple') return '简易';
-    return '普通';
+    return '词组';
 }
 
 function buildGovernanceBadgesHtml(sub = {}, badgeClass = 'blai-mapping-badge', maxCount = 6) {
     const gov = normalizeSubRuleGovernance(sub);
-    const items = [];
+    const items = [{ text: getOperatorDisplayLabel(gov.operator), extra: '' }];
     if (gov.channel === 'prompt') items.push({ text: '仅不喂AI', extra: 'blai-gov-badge-prompt' });
     else if (gov.channel === 'display') items.push({ text: '仅正文', extra: '' });
-    else if (gov.channel === 'monitor') items.push({ text: '雷达监测', extra: 'blai-gov-badge-monitor' });
-    if (gov.pickStrategy === 'hash') items.push({ text: '哈希轮换', extra: '' });
-    if (gov.skipDialogue) items.push({ text: '跳对白', extra: '' });
+    else if (gov.channel === 'monitor') items.push({ text: '软八股监测', extra: 'blai-gov-badge-monitor' });
+    if (gov.operator === 'clause_surgery') items.push({ text: `≤${gov.maxClauseLen}字`, extra: '' });
     if (gov.densityGate.enabled) items.push({ text: `满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst}`, extra: '' });
-    if (gov.clauseSurgery) items.push({ text: '标点缝合', extra: '' });
+    if (gov.skipDialogue) items.push({ text: '跳对白', extra: '' });
     if (gov.protectWords.length > 0) items.push({ text: `保护词×${gov.protectWords.length}`, extra: '' });
 
     return items.slice(0, maxCount)
@@ -54,7 +59,23 @@ function buildGovernanceBadgesHtml(sub = {}, badgeClass = 'blai-mapping-badge', 
 
 function getRuleSourcePreviewText(sub = {}) {
     const mode = sub.mode || 'text';
-    return safeHtml((sub.targets || []).join(mode === 'text' ? ', ' : ' | ')) || '（空）';
+    const targets = Array.isArray(sub.targets) ? sub.targets.filter(Boolean) : [];
+    const skeletons = Array.isArray(sub.skeletons) ? sub.skeletons : [];
+    if (targets.length > 0 && skeletons.length > 0) {
+        const targetPreview = safeHtml(targets.join(mode === 'text' ? ', ' : ' | '));
+        const activeSkCount = skeletons.filter((sk) => sk && sk.enabled !== false).length;
+        return `${targetPreview} · 含 ${activeSkCount}/${skeletons.length} 组骨架`;
+    }
+    if (targets.length > 0) {
+        return safeHtml(targets.join(mode === 'text' ? ', ' : ' | '));
+    }
+    if (skeletons.length > 0) {
+        const specs = skeletons
+            .map((sk) => (typeof sk === 'string' ? sk : (sk?.spec || sk?.label || '')))
+            .filter(Boolean);
+        return safeHtml(specs.join(' | ')) || '（槽位骨架）';
+    }
+    return '（空）';
 }
 
 function getRuleSearchMenuKey(ruleIndex, subRuleIndex) {
@@ -63,9 +84,13 @@ function getRuleSearchMenuKey(ruleIndex, subRuleIndex) {
 
 function buildRuleSearchHaystack(sub = {}) {
     const mode = sub.mode || 'text';
+    const remark = String(sub.remark || '');
     const targets = Array.isArray(sub.targets) ? sub.targets.join(mode === 'text' ? ' ' : '\n') : '';
     const replacements = Array.isArray(sub.replacements) ? sub.replacements.join('\n') : '';
-    return `${targets}\n${replacements}`.toLowerCase();
+    const skeletons = Array.isArray(sub.skeletons)
+        ? sub.skeletons.map((sk) => (typeof sk === 'string' ? sk : `${sk?.label || ''} ${sk?.spec || ''}`)).join('\n')
+        : '';
+    return `${remark}\n${targets}\n${replacements}\n${skeletons}`.toLowerCase();
 }
 
 function buildRuleSearchResults(keyword) {
@@ -79,15 +104,15 @@ function buildRuleSearchResults(keyword) {
     rules.forEach((rule, ruleIndex) => {
         (rule.subRules || []).forEach((sub, subRuleIndex) => {
             if (!buildRuleSearchHaystack(sub).includes(normalizedKeyword)) return;
-            const mode = sub.mode || 'text';
+            const gov = normalizeSubRuleGovernance(sub);
             results.push({
                 key: getRuleSearchMenuKey(ruleIndex, subRuleIndex),
                 ruleIndex,
                 subRuleIndex,
                 groupName: safeHtml(rule.name || `合集 ${ruleIndex + 1}`),
-                tagText: getRulePreviewTagText(mode),
+                tagText: getOperatorDisplayLabel(gov.operator),
                 sourcePreview: getRuleSourcePreviewText(sub),
-                replacementPreview: formatReplacementPreview(sub.replacements || [], mode),
+                replacementPreview: formatWorkbenchOutcomeText(sub),
                 isEnabled: rule.enabled !== false && sub.enabled !== false,
             });
         });
@@ -214,7 +239,7 @@ export function renderRuleSearchModal() {
             <div class="blai-rule-search-empty">
                 <div class="blai-rule-search-empty-icon"><i class="fas fa-magnifying-glass"></i></div>
                 <div class="blai-rule-search-empty-title">请输入关键词</div>
-                <div class="blai-rule-search-empty-text">点击“搜索”查找对应规则</div>
+                <div class="blai-rule-search-empty-text">支持搜索查找词、槽位骨架、替换词与备注说明</div>
             </div>
         `);
         return;
@@ -226,7 +251,7 @@ export function renderRuleSearchModal() {
             <div class="blai-rule-search-empty">
                 <div class="blai-rule-search-empty-icon"><i class="fas fa-circle-info"></i></div>
                 <div class="blai-rule-search-empty-title">未找到匹配规则</div>
-                <div class="blai-rule-search-empty-text">当前只搜索每条映射的查找词与替换词</div>
+                <div class="blai-rule-search-empty-text">请尝试缩短关键词或检索槽位词根</div>
             </div>
         `);
         return;
@@ -415,36 +440,67 @@ export function getSingleRuleReplacementValues(mode) {
 function getWorkbenchSubruleMetaParts(sub = {}) {
     const mode = sub.mode || 'text';
     const gov = normalizeSubRuleGovernance(sub);
-    const parts = [getRulePreviewTagText(mode)];
-    if (getRewriteMode(sub) === 'ai') parts.push('副API润色');
-    if (gov.channel === 'prompt') parts.push('仅不喂AI');
-    else if (gov.channel === 'display') parts.push('仅正文');
-    else if (gov.channel === 'monitor') parts.push('雷达监测');
-    if (gov.densityGate.enabled) parts.push(`满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst}`);
-    else if (gov.pickStrategy === 'hash' && Array.isArray(sub.replacements) && sub.replacements.length > 1) parts.push('词池轮换');
-    if (gov.skipDialogue) parts.push('跳对白');
-    if (gov.clauseSurgery && (!Array.isArray(sub.replacements) || sub.replacements.length === 0 || sub.replacements.some((item) => !String(item ?? '').trim()))) {
-        parts.push('缝合标点');
+    const parts = [getOperatorDisplayLabel(gov.operator)];
+    if (mode === 'regex') parts.push('正则');
+    else if (mode === 'simple') parts.push('组合');
+    if (gov.operator === 'clause_surgery') {
+        parts.push(`≤${gov.maxClauseLen}字`);
     }
+    if (gov.densityGate.enabled) {
+        parts.push(`满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst}`);
+    }
+    if (gov.skipDialogue) parts.push('跳对白');
     if (gov.protectWords.length > 0) parts.push(`保护×${gov.protectWords.length}`);
     return parts;
+}
+
+function formatObfuscateOutcomeLabel(gov) {
+    switch (gov.obfuscateMode) {
+        case 'homophone_mix':
+            return '同音字混合避敏';
+        case 'pinyin_plain':
+            return '无调拼音避敏';
+        case 'pinyin_tone':
+            return '带调拼音避敏';
+        case 'pinyin_initial':
+            return '拼音首字母避敏';
+        case 'separator_dot':
+        default:
+            return `插符避敏（A${safeHtml(gov.obfuscateSeparator || '·')}B）`;
+    }
 }
 
 function formatWorkbenchOutcomeText(sub = {}) {
     const mode = sub.mode || 'text';
     const gov = normalizeSubRuleGovernance(sub);
-    if (gov.channel === 'monitor') return '仅雷达角标提示（不自动改写）';
-    if (getRewriteMode(sub) === 'ai') return '副 API 局部润色';
+    if (gov.channel === 'monitor' || gov.operator === 'monitor_only') {
+        return '楼层胶囊监测 · 可一键 AI 润色';
+    }
+    if (gov.operator === 'ai_rewrite' || getRewriteMode(sub) === 'ai') {
+        return '副 API 局部整句润色';
+    }
+    if (gov.operator === 'clause_surgery') {
+        return gov.channel === 'prompt'
+            ? '仅不喂 AI · 短句整句切除 + 主语继承'
+            : '短句整句切除 · 主语继承 · 句尾升格';
+    }
+    if (gov.operator === 'obfuscate') {
+        return formatObfuscateOutcomeLabel(gov);
+    }
+
     const replacements = Array.isArray(sub.replacements) ? sub.replacements : [];
     const nonEmpty = replacements.map((item) => String(item ?? '').replace(/\r/g, '').trim()).filter(Boolean);
-    if (replacements.length === 0 || nonEmpty.length === 0) {
+    if (gov.operator === 'word_delete' || replacements.length === 0 || nonEmpty.length === 0) {
         if (gov.channel === 'prompt') return '仅不喂 AI · 静默剥离';
-        return gov.clauseSurgery ? '直接删除 · 自动缝合标点' : '直接删除';
+        return gov.clauseSurgery ? '直接剥离 · 边界标点缝合' : '直接删除';
+    }
+    if (gov.operator === 'pattern_unwrap' || (replacements.length === 1 && mode === 'regex' && /\$\d/.test(String(replacements[0] ?? '')))) {
+        const single = String(nonEmpty[0] ?? replacements[0] ?? '').replace(/\r/g, '').trim();
+        if (single === '$1') return '→ 拆壳保留核心主干 ($1)';
+        return `→ 句壳重组 (${safeHtml(single)})`;
     }
     if (replacements.length === 1) {
         const single = String(replacements[0] ?? '').replace(/\r/g, '').trim();
-        if (mode === 'regex' && single === '$1') return '→ 保留核心主干 ($1)';
-        if (mode === 'regex' && /^\$1[，。！？]?\$2$/.test(single)) return `→ 结构重组 (${safeHtml(single)})`;
         return `→ ${safeHtml(single.replace(/\n/g, ' ↵ '))}`;
     }
     const sample = nonEmpty.slice(0, 3).map((item) => safeHtml(item.replace(/\n/g, ' ↵ '))).join(' / ');
@@ -452,28 +508,35 @@ function formatWorkbenchOutcomeText(sub = {}) {
     const suffix = nonEmpty.length > 3 ? ` 等 ${replacements.length} 项` : (hasEmptyOption ? ` 等 ${replacements.length} 项(含删)` : '');
     const verb = gov.densityGate.enabled
         ? `满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst} → `
-        : (gov.pickStrategy === 'hash' ? '轮换 → ' : '候选 → ');
+        : (gov.pickStrategy === 'hash' ? '哈希轮换 → ' : '候选 → ');
     return `${verb}${sample}${suffix}`;
 }
 
 function matchesWorkbenchCategory(sub = {}, category = 'all') {
     if (!category || category === 'all') return true;
     const gov = normalizeSubRuleGovernance(sub);
-    const isAi = getRewriteMode(sub) === 'ai';
-    const repCount = Array.isArray(sub.replacements) ? sub.replacements.length : 0;
+    const isAi = gov.operator === 'ai_rewrite' || getRewriteMode(sub) === 'ai';
     switch (category) {
-        case 'ai':
-            return isAi;
-        case 'monitor':
-            return gov.channel === 'monitor';
-        case 'prompt':
-            return gov.channel === 'prompt';
+        case 'clause_surgery':
+            return gov.operator === 'clause_surgery';
+        case 'word_delete':
+        case 'clean':
+            return gov.operator === 'word_delete' && gov.channel !== 'prompt' && gov.channel !== 'monitor';
+        case 'pattern_unwrap':
+            return gov.operator === 'pattern_unwrap';
+        case 'hash_pool':
+        case 'hash':
+            return gov.operator === 'hash_pool' && gov.channel !== 'monitor';
+        case 'obfuscate':
+            return gov.operator === 'obfuscate';
         case 'density':
             return gov.densityGate.enabled === true;
-        case 'hash':
-            return !isAi && gov.channel !== 'monitor' && !gov.densityGate.enabled && (gov.pickStrategy === 'hash' || repCount > 1);
-        case 'clean':
-            return !isAi && gov.channel !== 'monitor' && gov.channel !== 'prompt' && !gov.densityGate.enabled && repCount <= 1;
+        case 'prompt':
+            return gov.channel === 'prompt';
+        case 'monitor':
+            return gov.channel === 'monitor' || gov.operator === 'monitor_only';
+        case 'ai':
+            return isAi;
         default:
             return true;
     }
@@ -482,32 +545,68 @@ function matchesWorkbenchCategory(sub = {}, category = 'all') {
 function summarizeGroupWorkbenchMeta(subRules = []) {
     if (!Array.isArray(subRules) || subRules.length === 0) return '0 条';
     const parts = [`${subRules.length} 条`];
-    let hasMonitor = false;
-    let hasPromptOnly = false;
-    let hasAi = false;
+    const operatorSet = new Set();
+    let allPrompt = true;
+    let allMonitor = true;
     let hasDensity = false;
-    let hasHash = false;
     let skipDialogueCount = 0;
+
     subRules.forEach((sub) => {
         const gov = normalizeSubRuleGovernance(sub);
-        if (gov.channel === 'monitor') hasMonitor = true;
-        if (gov.channel === 'prompt') hasPromptOnly = true;
-        if (getRewriteMode(sub) === 'ai') hasAi = true;
+        operatorSet.add(gov.operator);
+        if (gov.channel !== 'prompt') allPrompt = false;
+        if (gov.channel !== 'monitor' && gov.operator !== 'monitor_only') allMonitor = false;
         if (gov.densityGate.enabled) hasDensity = true;
-        if (gov.pickStrategy === 'hash' && Array.isArray(sub.replacements) && sub.replacements.length > 1) hasHash = true;
         if (gov.skipDialogue) skipDialogueCount += 1;
     });
-    if (hasMonitor && subRules.every((sub) => normalizeSubRuleGovernance(sub).channel === 'monitor')) parts.push('雷达监测');
-    else if (hasPromptOnly && subRules.every((sub) => normalizeSubRuleGovernance(sub).channel === 'prompt')) parts.push('仅不喂AI');
-    else {
-        if (hasDensity) parts.push('密度闸门');
-        if (hasHash) parts.push('词池轮换');
-        if (hasAi) parts.push('含副API');
-        if (hasPromptOnly) parts.push('含防传染');
-        if (hasMonitor) parts.push('含雷达');
+
+    if (allMonitor) {
+        parts.push('软八股监测');
+    } else if (allPrompt) {
+        parts.push('仅不喂AI');
+    } else {
+        for (const op of operatorSet) {
+            parts.push(getOperatorDisplayLabel(op));
+            if (parts.length >= 3) break;
+        }
+        if (hasDensity && parts.length < 3) parts.push('密度闸门');
     }
-    if (skipDialogueCount === subRules.length) parts.push('跳对白');
+    if (skipDialogueCount === subRules.length && parts.length < 4) parts.push('跳对白');
     return parts.slice(0, 3).join(' · ');
+}
+
+function getChannelCycleDescriptor(channel) {
+    if (channel === 'prompt') {
+        return { label: '仅不喂AI', next: 'monitor', className: 'is-prompt', title: '当前：仅在发送给模型前静默剥离（点击切换为：仅监测）' };
+    }
+    if (channel === 'monitor') {
+        return { label: '仅监测', next: 'both', className: 'is-monitor', title: '当前：仅在楼层角标提示软八股（点击切换为：正文+喂AI净化）' };
+    }
+    if (channel === 'display') {
+        return { label: '仅正文', next: 'prompt', className: 'is-both', title: '当前：仅净化正文显示（点击切换为：仅不喂AI）' };
+    }
+    return { label: '正文净化', next: 'prompt', className: 'is-both', title: '当前：正文显示与喂AI双通道净化（点击切换为：仅不喂AI）' };
+}
+
+function buildInlineClauseSurgeryBarHtml(ruleIndex, subIdx, gov) {
+    if (gov.operator !== 'clause_surgery') return '';
+    const skeletonButtonsHtml = gov.skeletons.map((sk, skIdx) => {
+        const skEnabled = sk.enabled !== false;
+        const label = safeHtml(sk.label || `骨架 ${skIdx + 1}`);
+        const specTitle = safeHtml(sk.spec || '');
+        return `<button type="button" class="blai-wb-skeleton-toggle ${skEnabled ? 'is-on' : 'is-off'}" data-rule-index="${ruleIndex}" data-subrule-index="${subIdx}" data-skeleton-index="${skIdx}" aria-pressed="${String(skEnabled)}" title="${specTitle}">${label}</button>`;
+    }).join('');
+
+    return `
+        <div class="blai-wb-clause-bar" aria-label="分句手术刀快捷调节">
+            <label class="blai-wb-clause-len-field" title="仅当独立分句净字数不超过此上限且不含动作介词保护字时，才整句切除">
+                <span>短句上限</span>
+                <input type="number" class="blai-wb-clause-maxlen" data-rule-index="${ruleIndex}" data-subrule-index="${subIdx}" min="6" max="40" step="1" value="${gov.maxClauseLen}" aria-label="短句净字数上限">
+                <span>字</span>
+            </label>
+            ${skeletonButtonsHtml ? `<div class="blai-wb-skeleton-list" role="group" aria-label="组合槽位骨架独立开关">${skeletonButtonsHtml}</div>` : ''}
+        </div>
+    `;
 }
 
 export function syncWorkbenchFilterControlsUi(summaryText = '') {
@@ -563,8 +662,7 @@ export function renderTags() {
             if (!matchesWorkbenchCategory(sub, filterCategory)) return false;
             if (!filterKeyword) return true;
             if (groupNameMatches) return true;
-            const remarkText = String(sub?.remark || '').toLowerCase();
-            return remarkText.includes(filterKeyword) || buildRuleSearchHaystack(sub).includes(filterKeyword);
+            return buildRuleSearchHaystack(sub).includes(filterKeyword);
         });
 
         if (isFiltering && indexedSubRules.length === 0) {
@@ -581,6 +679,7 @@ export function renderTags() {
 
         const subRulesHtml = shownEntries.map(({ sub, subIdx }) => {
             const mode = sub.mode || 'text';
+            const gov = normalizeSubRuleGovernance(sub);
             const remark = String(sub.remark || '').trim();
             const sourcePreview = getRuleSourcePreviewText(sub);
             const primaryTitle = remark ? safeHtml(remark) : sourcePreview;
@@ -588,25 +687,31 @@ export function renderTags() {
             const outcomeText = formatWorkbenchOutcomeText(sub);
             const subEnabled = sub.enabled !== false;
             const subCheckedAttr = subEnabled ? 'checked' : '';
-            const isCodeLike = mode === 'regex' || mode === 'simple';
+            const isCodeLike = mode === 'regex' || mode === 'simple' || gov.skeletons.length > 0;
+            const channelCycle = getChannelCycleDescriptor(gov.channel);
+            const clauseBarHtml = buildInlineClauseSurgeryBarHtml(i, subIdx, gov);
 
             return `
-                <div class="blai-wb-row ${subEnabled ? '' : 'blai-is-disabled'}">
-                    <label class="blai-wb-row-check" title="${subEnabled ? '点击停用此条目' : '点击启用此条目'}">
-                        <input type="checkbox" class="blai-wb-subrule-toggle" data-rule-index="${i}" data-subrule-index="${subIdx}" ${subCheckedAttr}>
-                        <span class="blai-wb-row-indicator" aria-hidden="true"></span>
-                        <span class="blai-visually-hidden">启停条目 ${primaryTitle}</span>
-                    </label>
-                    <button type="button" class="blai-wb-row-main" data-rule-index="${i}" data-subrule-index="${subIdx}" title="点击直接编辑此规则条目">
-                        <span class="blai-wb-row-head">
-                            <span class="blai-wb-row-title">${primaryTitle}</span>
-                            <span class="blai-wb-row-meta">${metaLine}</span>
-                        </span>
-                        <span class="blai-wb-row-flow">
-                            <span class="blai-wb-expr-src ${isCodeLike ? 'is-mono' : ''}">${sourcePreview}</span>
-                            <span class="blai-wb-expr-dst">${outcomeText}</span>
-                        </span>
-                    </button>
+                <div class="blai-wb-row-wrap ${subEnabled ? '' : 'blai-is-disabled'}">
+                    <div class="blai-wb-row ${subEnabled ? '' : 'blai-is-disabled'}">
+                        <label class="blai-wb-row-check" title="${subEnabled ? '点击停用此条目' : '点击启用此条目'}">
+                            <input type="checkbox" class="blai-wb-subrule-toggle" data-rule-index="${i}" data-subrule-index="${subIdx}" ${subCheckedAttr}>
+                            <span class="blai-wb-row-indicator" aria-hidden="true"></span>
+                            <span class="blai-visually-hidden">启停条目 ${primaryTitle}</span>
+                        </label>
+                        <button type="button" class="blai-wb-row-main" data-rule-index="${i}" data-subrule-index="${subIdx}" title="点击编辑此条目的算子与判定关卡">
+                            <span class="blai-wb-row-head">
+                                <span class="blai-wb-row-title">${primaryTitle}</span>
+                                <span class="blai-wb-row-meta">${metaLine}</span>
+                            </span>
+                            <span class="blai-wb-row-flow">
+                                <span class="blai-wb-expr-src ${isCodeLike ? 'is-mono' : ''}">${sourcePreview}</span>
+                                <span class="blai-wb-expr-dst">${outcomeText}</span>
+                            </span>
+                        </button>
+                        <button type="button" class="blai-wb-channel-btn ${channelCycle.className}" data-rule-index="${i}" data-subrule-index="${subIdx}" data-next-channel="${channelCycle.next}" title="${channelCycle.title}">${channelCycle.label}</button>
+                    </div>
+                    ${clauseBarHtml}
                 </div>`;
         }).join('');
 
@@ -623,8 +728,8 @@ export function renderTags() {
         const riskIndicatorHtml = isRuleActivationWarningEnabled(r)
             ? `<i class="fas fa-circle-exclamation blai-rule-risk-indicator blai-home-card-risk"
                   data-index="${i}"
-                  title="查看启用风险提示"
-                  aria-label="查看高风险规则组提示"
+                  title="查看启用提示"
+                  aria-label="查看高敏规则组提示"
                   role="button"
                   tabindex="0"></i>`
             : '';
@@ -666,14 +771,14 @@ export function renderTags() {
     }).join('');
 
     const emptyHtml = isFiltering
-        ? '<div class="blai-home-empty-state"><i class="fas fa-filter-circle-xmark" aria-hidden="true"></i><strong>没有符合当前筛选条件的规则</strong><span>可清空筛选词或切换回「全部」策略查看</span></div>'
-        : '<div class="blai-home-empty-state"><i class="fas fa-folder-open" aria-hidden="true"></i><strong>当前方案暂无规则分组</strong><span>点击「新建分组」或顶栏「滤味全量」载入完整规则库</span></div>';
+        ? '<div class="blai-home-empty-state"><i class="fas fa-filter-circle-xmark" aria-hidden="true"></i><strong>没有符合当前筛选条件的规则</strong><span>可清空筛选词或切换回「全部」算子查看</span></div>'
+        : '<div class="blai-home-empty-state"><i class="fas fa-folder-open" aria-hidden="true"></i><strong>当前方案暂无规则分组</strong><span>点击「新建分组」或顶栏「恢复默认规则集」载入开箱即用规则库</span></div>';
 
     container.html(html || emptyHtml);
 
     const totalSubRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules) ? rule.subRules.length : 0), 0);
     const aiRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules)
-        ? rule.subRules.filter((sub) => sub?.rewriteMode === 'ai').length
+        ? rule.subRules.filter((sub) => sub?.rewriteMode === 'ai' || sub?.operator === 'ai_rewrite').length
         : 0), 0);
     $('#blai-rule-group-count').text(String(rules.length));
     $('#blai-subrule-total-count').text(String(totalSubRuleCount));
@@ -681,7 +786,7 @@ export function renderTags() {
 
     const summaryText = isFiltering
         ? `当前筛选命中 ${visibleGroupsCount} 组 · ${visibleSubRulesCount} 条规则`
-        : '点击任意规则行可直接编辑 · 左侧圆点可单独启停';
+        : '点击条目编辑底层算子 · 右侧通道按钮一键切换正文/不喂AI/监测';
     syncWorkbenchFilterControlsUi(summaryText);
     markRulesUiDirty(false);
 }
@@ -690,7 +795,7 @@ export function renderSubrulesToModal() {
     const container = $('#blai-edit-subrules-container');
     if (!container.length) return;
     if (rulesUiState.currentEditingSubrules.length === 0) {
-        container.html('<div class="blai-subrule-empty">当前合集没有映射规则，请点击下方按钮添加。</div>');
+        container.html('<div class="blai-subrule-empty">当前合集没有净化规则，请点击下方按钮新增。</div>');
         return;
     }
 
@@ -702,30 +807,24 @@ export function renderSubrulesToModal() {
         const moveUpDisabled = i === 0 ? 'disabled' : '';
         const moveDownDisabled = i === rulesUiState.currentEditingSubrules.length - 1 ? 'disabled' : '';
 
-        const badgeText = mode === 'regex' ? '正则' : mode === 'simple' ? '简易' : '普通';
+        const badgeText = mode === 'regex' ? '正则' : mode === 'simple' ? '简易' : '词组';
         const badgeHTML = `<span class="blai-mapping-badge">${badgeText}</span>`;
 
         const tPreview = getRuleSourcePreviewText(sub);
-        const gov = normalizeSubRuleGovernance(sub);
-        const rPreview = gov.channel === 'monitor'
-            ? '仅雷达监测（不自动改写）'
-            : formatReplacementPreview(sub.replacements || [], mode);
-        const rewriteBadge = getRewriteMode(sub) === 'ai'
-            ? '<span class="blai-mapping-badge">AI 改写</span>'
-            : '';
+        const rPreview = formatWorkbenchOutcomeText(sub);
         const govBadges = buildGovernanceBadgesHtml(sub, 'blai-mapping-badge', 6);
 
         let remarkHTML = '';
         if (remark) {
             remarkHTML = `
-                <div class="blai-subrule-remark" style="margin-top: 8px; padding-top: 10px; border-top: 1px dotted color-mix(in srgb, var(--text-main) 35%, color-mix(in srgb, var(--bg-base) 12%, transparent)); font-size: calc(11px * var(--blai-ui-font-scale, 1)); color: var(--text-secondary); font-style: italic;">
+                <div class="blai-subrule-remark" style="margin-top: 8px; padding-top: 10px; border-top: 1px dotted color-mix(in srgb, var(--text-main) 35%, color-mix(in srgb, var(--bg-base) 12%, transparent)); font-size: calc(11px * var(--blai-ui-font-scale, 1)); color: var(--text-secondary);">
                     <i class="fas fa-info-circle" style="margin-right: 4px;"></i>${safeHtml(remark)}
                 </div>
             `;
         }
 
         return `
-            <div class="blai-subrule-card ${subEnabled ? '' : 'blai-is-disabled'}" style="flex-shrink: 0 !important; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; display: flex; flex-direction: column; box-shadow: 0 4px 10px color-mix(in srgb, var(--bg-base) 12%, transparent);">
+            <div class="blai-subrule-card ${subEnabled ? '' : 'blai-is-disabled'}">
                 <div class="blai-subrule-header">
                     <div class="blai-subrule-badges">
                         <label class="blai-checkbox-label blai-subrule-enable-label" title="${subEnabled ? '停用此条规则' : '启用此条规则'}">
@@ -733,7 +832,6 @@ export function renderSubrulesToModal() {
                             <span class="blai-custom-checkbox"></span>
                         </label>
                         ${badgeHTML}
-                        ${rewriteBadge}
                         ${govBadges}
                     </div>
                     <div class="blai-subrule-btn-group">
@@ -778,14 +876,27 @@ export function openSingleRuleModal(index, options = {}) {
         aiPromptTemplate = String(sub.aiPromptTemplate || '');
     }
 
-    const gov = normalizeSubRuleGovernance(activeSub || {});
+    const gov = normalizeSubRuleGovernance(activeSub || {
+        operator: 'hash_pool',
+        pickStrategy: 'hash',
+        skipDialogue: true,
+    });
 
     $('#blai-modal-sub-mode').val(mode).data('current-mode', mode);
-    $('#blai-modal-sub-rewrite-mode').val(rewriteMode);
+    $('#blai-modal-sub-operator').val(gov.operator);
+    $('#blai-modal-sub-rewrite-mode').val(gov.operator === 'ai_rewrite' ? 'ai' : rewriteMode);
     $('#blai-modal-sub-target').val(tStr);
     setSingleRuleReplacementEditor(mode, replacements);
     $('#blai-modal-sub-remark').val(remark);
     $('#blai-modal-sub-ai-prompt').val(aiPromptTemplate);
+
+    $('#blai-modal-sub-max-clause-len').val(gov.maxClauseLen);
+    $('#blai-modal-sub-guard-chars').val(gov.guardChars.join(', '));
+    $('#blai-modal-sub-skeletons').val(gov.skeletons.map((sk) => sk.spec).join('\n'));
+    $('#blai-modal-sub-skeletons').data('existing-skeletons', gov.skeletons);
+
+    $('#blai-modal-sub-obfuscate-mode').val(gov.obfuscateMode);
+    $('#blai-modal-sub-obfuscate-sep').val(gov.obfuscateSeparator);
 
     $('#blai-modal-sub-channel').val(gov.channel);
     $('#blai-modal-sub-pick-strategy').val(gov.pickStrategy);
@@ -799,7 +910,7 @@ export function openSingleRuleModal(index, options = {}) {
     $('#blai-modal-sub-governance').prop('open', hasAdvancedGovernance(activeSub || {}));
 
     $('#blai-modal-sub-mode').trigger('change');
-    $('#blai-modal-sub-rewrite-mode').trigger('change');
+    $('#blai-modal-sub-operator').trigger('change');
     if (options.hideEditModal === true) $('#blai-rule-edit-modal').hide();
     $('#blai-subrule-edit-modal').css('display', 'flex').hide().fadeIn(150);
 }
@@ -808,8 +919,8 @@ export function openTransferModal(ruleIndexOrIndexes) {
     const { extension_settings } = getAppContext();
     const settings = extension_settings[extensionName];
     const presets = settings?.presets || {};
-    const currentPreset = settings?.activePreset || "";
-    const targetNames = Object.keys(presets).filter(name => name !== currentPreset);
+    const currentPreset = settings?.activePreset || '';
+    const targetNames = Object.keys(presets).filter((name) => name !== currentPreset);
     if (targetNames.length === 0) {
         alert('没有可用的目标存档。请先创建至少一个其他存档。');
         return;
@@ -847,7 +958,7 @@ export function openEditModal(index = -1, options = {}) {
     if (index === -1) {
         $('#blai-edit-modal-title').html('<i class="fas fa-folder-plus"></i> 新增规则合集');
         $('#blai-edit-name').val('');
-        rulesUiState.currentEditingSubrules = [{ targets: [], replacements: [], mode: 'simple', enabled: true, isEditing: false }];
+        rulesUiState.currentEditingSubrules = [{ targets: [], replacements: [], mode: 'simple', operator: 'hash_pool', pickStrategy: 'hash', skipDialogue: true, enabled: true, isEditing: false }];
     } else {
         const rule = settings.rules[index];
         $('#blai-edit-modal-title').html('<i class="fas fa-pen"></i> 编辑规则合集');

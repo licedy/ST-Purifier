@@ -1,4 +1,18 @@
-// Rule/input semantics only; no execution or persistence.
+// Rule/input semantics and Unified Operator Governance model; no execution or persistence.
+import {
+    DEFAULT_CLAUSE_GUARD_CHARS,
+    DEFAULT_CLAUSE_MAX_LEN,
+    clampClauseMaxLen,
+    normalizeClauseGuardChars,
+    normalizeClauseSkeletonList,
+} from '../governance/clauseSurgery.js';
+import {
+    DEFAULT_OBFUSCATE_MODE,
+    DEFAULT_OBFUSCATE_SEPARATOR,
+    OBFUSCATE_MODES,
+    normalizeObfuscateMode,
+    normalizeObfuscateSeparator,
+} from '../governance/obfuscate.js';
 
 export function normalizeRuleActivationWarning(value = '') {
     return String(value ?? '').trim();
@@ -62,6 +76,17 @@ export function parseInputToWords(text, mode = 'text', options = {}) {
 
 export const SUBRULE_CHANNELS = ['both', 'prompt', 'display', 'monitor'];
 export const SUBRULE_PICK_STRATEGIES = ['random', 'hash'];
+export const SUBRULE_OPERATORS = [
+    'clause_surgery',
+    'word_delete',
+    'pattern_unwrap',
+    'hash_pool',
+    'obfuscate',
+    'monitor_only',
+    'ai_rewrite',
+];
+
+export { OBFUSCATE_MODES };
 
 export function parseProtectWordsInput(input) {
     if (Array.isArray(input)) {
@@ -78,9 +103,56 @@ function clampInteger(value, min, max, fallback) {
     return Math.min(Math.max(Math.round(parsed), min), max);
 }
 
+/**
+ * Infers the effective underlying execution operator for any subRule (including legacy ones).
+ * @param {object} sub
+ * @returns {string}
+ */
+export function inferSubRuleOperator(sub = {}) {
+    const source = sub && typeof sub === 'object' ? sub : {};
+    if (SUBRULE_OPERATORS.includes(source.operator)) {
+        return source.operator;
+    }
+    if (source.channel === 'monitor') {
+        return 'monitor_only';
+    }
+    if (source.rewriteMode === 'ai') {
+        return 'ai_rewrite';
+    }
+    if (Array.isArray(source.skeletons) && source.skeletons.length > 0) {
+        return 'clause_surgery';
+    }
+    const reps = Array.isArray(source.replacements) ? source.replacements : [];
+    const nonEmptyReps = reps.map((item) => String(item ?? '').trim()).filter(Boolean);
+    if (reps.length === 0 || nonEmptyReps.length === 0) {
+        return 'word_delete';
+    }
+    if (source.mode === 'regex' && nonEmptyReps.some((item) => /\$\d/.test(item))) {
+        return 'pattern_unwrap';
+    }
+    return 'hash_pool';
+}
+
+export function getOperatorDisplayLabel(operator) {
+    switch (operator) {
+        case 'clause_surgery': return '分句手术';
+        case 'word_delete': return '直删瘦身';
+        case 'pattern_unwrap': return '句壳拆解';
+        case 'hash_pool': return '词池平替';
+        case 'obfuscate': return '避敏混淆';
+        case 'monitor_only': return '软八股监测';
+        case 'ai_rewrite': return '副API润色';
+        default: return '词池平替';
+    }
+}
+
 export function normalizeSubRuleGovernance(sub = {}) {
     const source = sub && typeof sub === 'object' ? sub : {};
-    const channel = SUBRULE_CHANNELS.includes(source.channel) ? source.channel : 'both';
+    const explicitOperator = SUBRULE_OPERATORS.includes(source.operator) ? source.operator : '';
+    const inferredOperator = inferSubRuleOperator(source);
+    const channel = explicitOperator === 'monitor_only'
+        ? 'monitor'
+        : (SUBRULE_CHANNELS.includes(source.channel) ? source.channel : 'both');
     const pickStrategy = SUBRULE_PICK_STRATEGIES.includes(source.pickStrategy) ? source.pickStrategy : 'random';
     const skipDialogue = source.skipDialogue === true;
     const clauseSurgery = source.clauseSurgery === true;
@@ -91,7 +163,18 @@ export function normalizeSubRuleGovernance(sub = {}) {
     const minFloorHits = clampInteger(rawGate.minFloorHits, 2, 50, 3);
     const keepFirst = clampInteger(rawGate.keepFirst, 0, Math.max(0, minFloorHits - 1), 1);
 
+    const maxClauseLen = clampClauseMaxLen(source.maxClauseLen, DEFAULT_CLAUSE_MAX_LEN);
+    const guardChars = source.guardChars !== undefined
+        ? normalizeClauseGuardChars(source.guardChars)
+        : [...DEFAULT_CLAUSE_GUARD_CHARS];
+    const skeletons = normalizeClauseSkeletonList(source.skeletons);
+
+    const obfuscateMode = normalizeObfuscateMode(source.obfuscateMode);
+    const obfuscateSeparator = normalizeObfuscateSeparator(source.obfuscateSeparator);
+
     return {
+        operator: explicitOperator || inferredOperator,
+        explicitOperator,
         channel,
         pickStrategy,
         skipDialogue,
@@ -102,12 +185,20 @@ export function normalizeSubRuleGovernance(sub = {}) {
             minFloorHits,
             keepFirst,
         },
+        maxClauseLen,
+        guardChars,
+        skeletons,
+        obfuscateMode,
+        obfuscateSeparator,
     };
 }
 
 export function hasAdvancedGovernance(sub = {}) {
     const gov = normalizeSubRuleGovernance(sub);
-    return gov.channel !== 'both'
+    return gov.explicitOperator === 'clause_surgery'
+        || gov.explicitOperator === 'obfuscate'
+        || gov.skeletons.length > 0
+        || gov.channel !== 'both'
         || gov.pickStrategy !== 'random'
         || gov.skipDialogue
         || gov.clauseSurgery
@@ -117,7 +208,13 @@ export function hasAdvancedGovernance(sub = {}) {
 
 export function applyGovernanceToSubRule(sub, rawGovernance = {}) {
     if (!sub || typeof sub !== 'object') return sub;
-    const gov = normalizeSubRuleGovernance(rawGovernance);
+    const gov = normalizeSubRuleGovernance({ ...sub, ...rawGovernance });
+
+    if (rawGovernance.operator && SUBRULE_OPERATORS.includes(rawGovernance.operator)) {
+        sub.operator = rawGovernance.operator;
+    } else if (!rawGovernance.operator && 'operator' in rawGovernance) {
+        delete sub.operator;
+    }
 
     if (gov.channel !== 'both') sub.channel = gov.channel;
     else delete sub.channel;
@@ -144,6 +241,34 @@ export function applyGovernanceToSubRule(sub, rawGovernance = {}) {
         delete sub.densityGate;
     }
 
+    if (sub.operator === 'clause_surgery' || gov.skeletons.length > 0) {
+        sub.operator = 'clause_surgery';
+        sub.maxClauseLen = gov.maxClauseLen;
+        sub.guardChars = gov.guardChars;
+        if (gov.skeletons.length > 0) {
+            sub.skeletons = gov.skeletons;
+        } else {
+            delete sub.skeletons;
+        }
+    } else {
+        delete sub.maxClauseLen;
+        delete sub.guardChars;
+        delete sub.skeletons;
+    }
+
+    if (sub.operator === 'obfuscate') {
+        sub.obfuscateMode = gov.obfuscateMode;
+        if (gov.obfuscateMode === 'separator_dot' && gov.obfuscateSeparator !== DEFAULT_OBFUSCATE_SEPARATOR) {
+            sub.obfuscateSeparator = gov.obfuscateSeparator;
+        } else if (gov.obfuscateMode === 'separator_dot') {
+            sub.obfuscateSeparator = gov.obfuscateSeparator;
+        } else {
+            delete sub.obfuscateSeparator;
+        }
+    } else {
+        delete sub.obfuscateMode;
+        delete sub.obfuscateSeparator;
+    }
+
     return sub;
 }
-

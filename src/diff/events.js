@@ -427,8 +427,8 @@ export function bindDiffEvents() {
             if (!pair) return [];
             const aiSettings = settings.aiRewrite;
             return [{ ...pair, section, ...(mode === 'full' ? {} : {
-                oldRanges: collectAiXmlScopeSegments(pair.oldText, aiSettings, { includeEmpty: true }),
-                newRanges: collectAiXmlScopeSegments(pair.newText, aiSettings, { includeEmpty: true }),
+                oldRanges: collectAiXmlScopeSegments(pair.oldText, aiSettings, { includeEmpty: true, settings }),
+                newRanges: collectAiXmlScopeSegments(pair.newText, aiSettings, { includeEmpty: true, settings }),
             }) }];
         });
         const controller = new AbortController();
@@ -449,7 +449,7 @@ export function bindDiffEvents() {
             || getDiffMessageByIndex(index) !== msg || getMessageDiffBranchKey(msg) !== branchKey) return;
         renderedSnapshot = { msg, branchKey, text: msg.mes, meta: JSON.stringify(meta) };
         const notice = omitVariableUpdates(msg.mes) !== omitVariableUpdates(meta.programMes)
-            ? '<div class="blai-diff-empty">当前消息与记录的 Veridis 结果不同；下方展示记录的净化阶段。</div>' : '';
+            ? '<div class="blai-diff-empty">当前消息与记录的净化结果不同；下方展示记录的净化阶段。</div>' : '';
         const empty = '<div class="blai-diff-empty">当前消息未触发差异。</div>';
         contentEl.html(radarHtml + notice + (mode === 'full'
             ? `<div class="blai-diff-full-text">${rendered.join('') || empty}</div>`

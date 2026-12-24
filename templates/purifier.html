@@ -9,7 +9,7 @@
                         <i class="fas fa-question" aria-hidden="true"></i>
                     </button>
                 </div>
-                <strong id="blai-responsive-title" class="blai-global-heading" data-title>治理工作台</strong>
+                <strong id="blai-responsive-title" class="blai-global-heading" data-title>净化工坊</strong>
                 <div class="blai-global-actions">
                     <span id="blai-responsive-model-pill" class="blai-global-model-label">副 API 润色</span>
                     <button id="blai-preset-save" type="button" class="blai-global-icon-button" title="保存当前方案" aria-label="保存当前方案">
@@ -22,7 +22,7 @@
                 <p
                     id="blai-responsive-description"
                     class="blai-global-description"
-                >管理核心滤味引擎、方案库与多策略文本治理规则。</p>
+                >管理七大句法与词汇净化算子、预设方案与实时历史楼层治理。</p>
             </header>
             <div class="app-main">
                 <nav class="rail">
@@ -57,7 +57,7 @@
                                     </div>
                                 </div>
                                 <div class="blai-home-dataset-actions" aria-label="方案操作">
-                                    <button id="blai-activate-flavor-preset-btn" type="button" class="blai-home-flavor-preset-action" title="一键切换或恢复完整的 18 组《滤味工坊·全量完整版》独立方案"><i class="fas fa-layer-group" aria-hidden="true"></i><span>滤味全量</span></button>
+                                    <button id="blai-activate-flavor-preset-btn" type="button" class="blai-home-flavor-preset-action" title="一键切换或恢复开箱即用的《净化工坊·默认全能规则集》"><i class="fas fa-layer-group" aria-hidden="true"></i><span>恢复默认规则集</span></button>
                                     <button type="button" data-blai-click-proxy="#blai-preset-new"><i class="fas fa-plus" aria-hidden="true"></i><span>新建</span></button>
                                     <button type="button" data-blai-click-proxy="#blai-preset-rename"><i class="fas fa-pen-to-square" aria-hidden="true"></i><span>重命名</span></button>
                                     <button type="button" data-blai-click-proxy="#blai-preset-import"><i class="fas fa-file-import" aria-hidden="true"></i><span>导入</span></button>
@@ -67,10 +67,10 @@
                             </div>
                         </section>
 
-                        <section class="blai-gov-strip" aria-label="核心治理引擎">
+                        <section class="blai-gov-strip" aria-label="全局治理闸门">
                             <div class="blai-gov-strip-head">
-                                <h2>核心治理引擎</h2>
-                                <span class="blai-gov-strip-note">跟随两级正文范围生效 · 自动保护对白与屏蔽块</span>
+                                <h2>全局治理闸门</h2>
+                                <span class="blai-gov-strip-note">跟随两级正文范围生效 · 自动保护对白与特殊块 · 历史楼层实时同步</span>
                             </div>
                             <div class="blai-gov-grid">
                                 <button type="button" class="blai-gov-tile" data-gov-key="promptChannelEnabled" aria-pressed="true">
@@ -126,7 +126,7 @@
                                 </div>
                                 <div class="blai-home-toolbar-actions">
                                     <button id="blai-open-new-rule-btn" type="button" class="blai-home-toolbar-button blai-home-toolbar-button-primary"><i class="fas fa-plus" aria-hidden="true"></i><span>新建分组</span></button>
-                                    <button id="blai-import-flavor-pack-btn" type="button" class="blai-home-toolbar-button" title="将《滤味工坊·全量完整版》中当前方案缺失的规则组并入当前方案" aria-label="将滤味工坊全量规则并入当前方案"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span>并入滤味包</span></button>
+                                    <button id="blai-import-flavor-pack-btn" type="button" class="blai-home-toolbar-button" title="将内置《净化工坊·默认全能规则集》中当前方案缺失的规则组补齐到当前方案" aria-label="补齐内置默认净化规则"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span>补齐内置规则</span></button>
                                     <button id="blai-expand-all-groups-btn" type="button" class="blai-home-toolbar-button" aria-pressed="false"><i class="fas fa-angles-down" aria-hidden="true"></i><span>展开全部</span></button>
                                     <button id="blai-batch-toggle" type="button" class="blai-home-toolbar-button" aria-expanded="false" aria-controls="blai-batch-operations"><i class="fas fa-list-check" aria-hidden="true"></i><span>批量管理</span></button>
                                     <button id="blai-rule-sort-toggle" type="button" class="blai-home-toolbar-button" title="反转当前分组顺序" aria-label="反转当前分组顺序"><i class="fas fa-arrows-up-down" aria-hidden="true"></i><span>反序</span></button>
@@ -137,16 +137,18 @@
                             <div class="blai-wb-filter-row" aria-label="规则即时筛选">
                                 <div class="blai-wb-search-box">
                                     <i class="fas fa-magnifying-glass blai-wb-search-icon" aria-hidden="true"></i>
-                                    <input id="blai-inline-rule-search" type="text" value="" placeholder="筛选分组名、备注说明、查找词或替换词…" autocomplete="off" aria-label="即时筛选规则">
+                                    <input id="blai-inline-rule-search" type="text" value="" placeholder="筛选分组名、备注、查找词、槽位骨架或替换词…" autocomplete="off" aria-label="即时筛选规则">
                                     <button id="blai-inline-rule-search-clear" type="button" class="blai-wb-search-clear" aria-label="清空筛选" hidden>&times;</button>
                                 </div>
-                                <div class="blai-wb-filter-tabs" role="tablist" aria-label="按治理策略筛选">
+                                <div class="blai-wb-filter-tabs" role="tablist" aria-label="按底层算子筛选">
                                     <button type="button" class="blai-wb-filter-tab is-active" data-rule-filter="all">全部</button>
-                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="clean">删词净化</button>
-                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="hash">词池轮换</button>
-                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="density">密度闸门</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="clause_surgery">分句手术</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="word_delete">直删瘦身</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="pattern_unwrap">句壳拆解</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="hash_pool">词池平替</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="obfuscate">避敏混淆</button>
                                     <button type="button" class="blai-wb-filter-tab" data-rule-filter="prompt">仅不喂AI</button>
-                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="monitor">雷达监测</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="monitor">软八股监测</button>
                                     <button type="button" class="blai-wb-filter-tab" data-rule-filter="ai">副API润色</button>
                                 </div>
                             </div>
@@ -686,7 +688,7 @@
                                     <section class="blai-tools-section" aria-labelledby="blai-tools-compatibility-title">
                                         <header class="blai-tools-section-header">
                                             <h2 id="blai-tools-compatibility-title">扩展兼容</h2>
-                                            <p>控制 Veridis 与其他 SillyTavern 扩展的自动联动。</p>
+                                            <p>控制净化工坊与其他 SillyTavern 扩展的自动联动。</p>
                                         </header>
                                         <div class="blai-tools-settings">
                                             <div class="blai-tools-setting-row">
@@ -1065,9 +1067,9 @@
                     <div class="blai-subrule-mode-block">
                         <div class="blai-subrule-mode-select-wrap">
                             <select id="blai-modal-sub-mode" class="blai-input blai-subrule-mode-select">
-                                <option value="simple">🧩 简易组合</option>
-                                <option value="text">📝 普通文本</option>
-                                <option value="regex">⚙️ 正则表达式</option>
+                                <option value="simple">简易组合</option>
+                                <option value="text">普通词组</option>
+                                <option value="regex">正则表达式</option>
                             </select>
                             <i class="fas fa-chevron-down blai-subrule-mode-arrow"></i>
                         </div>
@@ -1079,45 +1081,91 @@
                 <div class="blai-subrule-modal-body">
                     <div class="blai-subrule-field" style="margin-bottom: 12px;">
                         <label class="blai-field-label" style="margin-bottom: 6px; font-weight: 600;">备注说明 (可选)</label>
-                        <input type="text" id="blai-modal-sub-remark" class="blai-input" placeholder="例如：处理特定角色的口头禅" style="background: var(--bg-surface) !important; border: none !important; border-radius: 8px !important; font-size: calc(14px * var(--blai-ui-font-scale, 1)) !important; padding: 10px 14px !important;">
+                        <input type="text" id="blai-modal-sub-remark" class="blai-input" placeholder="例如：独立躯体微表情短句切除 / 去北方儿化音校准" style="background: var(--bg-surface) !important; border: 1px solid var(--border-color) !important; border-radius: 8px !important; font-size: calc(14px * var(--blai-ui-font-scale, 1)) !important; padding: 10px 14px !important;">
                     </div>
 
                     <div class="blai-subrule-field" style="margin-bottom: 12px;">
-                        <label class="blai-field-label" style="margin-bottom: 6px; font-weight: 600;">处理方式</label>
-                        <select id="blai-modal-sub-rewrite-mode" class="blai-input">
+                        <label class="blai-field-label" for="blai-modal-sub-operator" style="margin-bottom: 6px; font-weight: 600;">底层执行算子</label>
+                        <select id="blai-modal-sub-operator" class="blai-input">
+                            <option value="clause_surgery">分句手术刀（短句整句切除 · 主语向后继承 · 句尾标点升格）</option>
+                            <option value="word_delete">直删瘦身（空洞状语 / 修饰词直接剥离 · 边界标点缝合）</option>
+                            <option value="pattern_unwrap">句壳拆解（拆解固定句式外壳 · 保留核心主干如 $1）</option>
+                            <option value="hash_pool">词池平替（FNV-1a 确定性哈希轮换候选词 · 语域校准）</option>
+                            <option value="obfuscate">避敏混淆（离线插符 / 同音字混合 / 拼音防拦截变形）</option>
+                            <option value="monitor_only">软八股监测（仅挂载楼层胶囊提示 · 可一键交副 API 润色）</option>
+                            <option value="ai_rewrite">副 API 局部润色（命中整句交副模型重写 · 防复油校验）</option>
+                        </select>
+                        <div id="blai-modal-sub-operator-hint" class="blai-subrule-mode-hint" aria-live="polite"></div>
+                        <select id="blai-modal-sub-rewrite-mode" class="blai-input" hidden aria-hidden="true" tabindex="-1">
                             <option value="program">程序替换</option>
                             <option value="ai">AI 改写</option>
                         </select>
-                        <div id="blai-modal-sub-rewrite-hint" class="blai-subrule-mode-hint" aria-live="polite"></div>
+                        <div id="blai-modal-sub-rewrite-hint" class="blai-subrule-mode-hint" hidden></div>
+                    </div>
+
+                    <div id="blai-modal-sub-clause-panel" class="blai-subrule-operator-panel" hidden>
+                        <div class="blai-subrule-gov-grid">
+                            <label class="blai-subrule-gov-field">
+                                <span class="blai-field-label">短句净字数上限（6~40）</span>
+                                <input type="number" id="blai-modal-sub-max-clause-len" class="blai-input" min="6" max="40" step="1" value="16">
+                            </label>
+                            <label class="blai-subrule-gov-field">
+                                <span class="blai-field-label">实质动作 / 介词保护字</span>
+                                <input type="text" id="blai-modal-sub-guard-chars" class="blai-input" placeholder="着, 把, 被, 像, 对, 往, 朝, 落, 到" value="着, 把, 被, 像, 对, 往, 朝, 落, 到">
+                            </label>
+                        </div>
+                        <label class="blai-subrule-gov-field">
+                            <span class="blai-field-label">组合槽位骨架（可选，每行一条：槽位A + 槽位B? + 槽位C）</span>
+                            <textarea id="blai-modal-sub-skeletons" class="blai-textarea" rows="3" placeholder="例如：眼底/眸底/眸色 + 微/倏地? + 一暗/一沉/微沉"></textarea>
+                        </label>
+                    </div>
+
+                    <div id="blai-modal-sub-obfuscate-panel" class="blai-subrule-operator-panel" hidden>
+                        <div class="blai-subrule-gov-grid">
+                            <label class="blai-subrule-gov-field">
+                                <span class="blai-field-label">避敏变形方式</span>
+                                <select id="blai-modal-sub-obfuscate-mode" class="blai-input">
+                                    <option value="separator_dot">插符避敏（敏·感·词）</option>
+                                    <option value="homophone_mix">同音字混合（首字保留，余字转同音字）</option>
+                                    <option value="pinyin_plain">无调拼音（min gan ci）</option>
+                                    <option value="pinyin_tone">带调拼音（mǐn gǎn cí）</option>
+                                    <option value="pinyin_initial">首字母缩写（mgc）</option>
+                                </select>
+                            </label>
+                            <label id="blai-modal-sub-obfuscate-sep-field" class="blai-subrule-gov-field">
+                                <span class="blai-field-label">自定义插符</span>
+                                <input type="text" id="blai-modal-sub-obfuscate-sep" class="blai-input" maxlength="4" value="·" placeholder="·">
+                            </label>
+                        </div>
                     </div>
 
                     <div id="blai-modal-sub-ai-prompt-field" class="blai-subrule-field" style="margin-bottom: 12px;" hidden>
                         <label class="blai-field-label" style="margin-bottom: 6px; font-weight: 600;">单条改写要求 (可选)</label>
-                        <textarea id="blai-modal-sub-ai-prompt" class="blai-textarea" rows="4" placeholder="只写这条规则命中时的特殊处理。可分情况说明：命中 A 组时只弱化不删除；命中 B 组时保留语气词；留空则只使用 AI 设置里的全局提示词。" style="background: var(--bg-surface) !important; border: none !important; border-radius: 8px !important; font-size: calc(14px * var(--blai-ui-font-scale, 1)) !important; padding: 10px 14px !important;"></textarea>
+                        <textarea id="blai-modal-sub-ai-prompt" class="blai-textarea" rows="4" placeholder="只写这条规则命中时的特殊处理；留空则使用副 API 页面中的全局提示词。" style="background: var(--bg-surface) !important; border: 1px solid var(--border-color) !important; border-radius: 8px !important; font-size: calc(14px * var(--blai-ui-font-scale, 1)) !important; padding: 10px 14px !important;"></textarea>
                         <div id="blai-modal-sub-ai-prompt-hint" class="blai-subrule-mode-hint" aria-live="polite"></div>
                     </div>
 
                     <div class="blai-subrule-field" style="margin-bottom: 12px;">
-                        <label class="blai-field-label" style="margin-bottom: 6px; font-weight: 600;">查找内容</label>
+                        <label id="blai-modal-sub-target-label" class="blai-field-label" style="margin-bottom: 6px; font-weight: 600;">查找内容</label>
                         <div id="blai-modal-sub-target-error" class="blai-field-error" aria-live="polite"></div>
-                        <textarea id="blai-modal-sub-target" class="blai-textarea" rows="4" style="background: var(--bg-surface) !important; border: none !important; border-radius: 8px !important; font-size: calc(14px * var(--blai-ui-font-scale, 1)) !important; padding: 10px 14px !important;"></textarea>
+                        <textarea id="blai-modal-sub-target" class="blai-textarea" rows="4" style="background: var(--bg-surface) !important; border: 1px solid var(--border-color) !important; border-radius: 8px !important; font-size: calc(14px * var(--blai-ui-font-scale, 1)) !important; padding: 10px 14px !important;"></textarea>
                     </div>
 
-                    <div class="blai-subrule-field" style="margin-bottom: 15px;">
+                    <div id="blai-modal-sub-rep-field" class="blai-subrule-field" style="margin-bottom: 15px;">
                         <div class="blai-subrule-replacement-head">
                             <label id="blai-modal-sub-rep-label" class="blai-field-label" style="margin-bottom: 0; font-weight: 600;">替换为</label>
                             <div id="blai-modal-sub-regex-actions" class="blai-regex-replacement-actions" hidden>
                                 <button id="blai-modal-sub-regex-recognize" type="button" class="blai-subrule-mini-btn">按行识别</button>
                             </div>
                         </div>
-                        <textarea id="blai-modal-sub-rep" class="blai-textarea" rows="4" style="background: var(--bg-surface) !important; border: none !important; border-radius: 8px !important; font-size: calc(14px * var(--blai-ui-font-scale, 1)) !important; padding: 10px 14px !important;"></textarea>
+                        <textarea id="blai-modal-sub-rep" class="blai-textarea" rows="4" style="background: var(--bg-surface) !important; border: 1px solid var(--border-color) !important; border-radius: 8px !important; font-size: calc(14px * var(--blai-ui-font-scale, 1)) !important; padding: 10px 14px !important;"></textarea>
                         <div id="blai-modal-sub-regex-list" class="blai-regex-replacement-list" hidden></div>
                     </div>
 
                     <details id="blai-modal-sub-governance" class="blai-subrule-governance">
                         <summary class="blai-subrule-gov-summary">
                             <i class="fas fa-sliders" aria-hidden="true"></i>
-                            <span>高级治理策略（生效通道 / 哈希轮换 / 密度闸门 / 保护词）</span>
+                            <span>五道判定关卡（生效通道 / 对白保护 / 保护词 / 同楼密度闸门）</span>
                         </summary>
                         <div class="blai-subrule-gov-body">
                             <div class="blai-subrule-gov-grid">
@@ -1125,33 +1173,33 @@
                                     <span class="blai-field-label">生效通道</span>
                                     <select id="blai-modal-sub-channel" class="blai-input">
                                         <option value="both">正文 + 喂AI 双通道（默认）</option>
-                                        <option value="prompt">仅不喂AI（上下文防传染）</option>
-                                        <option value="display">仅正文落盘</option>
-                                        <option value="monitor">仅雷达监测（不自动改写）</option>
+                                        <option value="prompt">仅不喂AI（上下文静默防传染）</option>
+                                        <option value="display">仅正文显示与落盘</option>
+                                        <option value="monitor">仅软八股监测（不自动改写）</option>
                                     </select>
                                 </label>
                                 <label class="blai-subrule-gov-field">
-                                    <span class="blai-field-label">多候选抽取</span>
+                                    <span class="blai-field-label">多候选抽取策略</span>
                                     <select id="blai-modal-sub-pick-strategy" class="blai-input">
-                                        <option value="random">随机选取（默认）</option>
-                                        <option value="hash">FNV-1a 确定性哈希轮换</option>
+                                        <option value="hash">FNV-1a 确定性哈希轮换（推荐）</option>
+                                        <option value="random">随机选取</option>
                                     </select>
                                 </label>
                             </div>
                             <div class="blai-subrule-gov-checks">
                                 <label class="blai-subrule-gov-check">
                                     <input type="checkbox" id="blai-modal-sub-skip-dialogue">
-                                    <span>跳过引号内对白（“”「」『』""）</span>
+                                    <span>跳过引号内角色对白（“”「」『』""）</span>
                                 </label>
                                 <label class="blai-subrule-gov-check">
                                     <input type="checkbox" id="blai-modal-sub-clause-surgery">
-                                    <span>删除后自动缝合残余标点</span>
+                                    <span>删空后自动缝合残余边界标点</span>
                                 </label>
                             </div>
                             <div class="blai-subrule-gov-density">
                                 <label class="blai-subrule-gov-check">
                                     <input type="checkbox" id="blai-modal-sub-density-enabled">
-                                    <span>启用同楼密度闸门（满 N 留 K 替余）</span>
+                                    <span>启用同楼密度闸门（满 N 次才触发，保留前 K 次原文）</span>
                                 </label>
                                 <div id="blai-modal-sub-density-inputs" class="blai-subrule-gov-density-inputs" hidden>
                                     <span>同楼满</span>
@@ -1162,8 +1210,8 @@
                                 </div>
                             </div>
                             <label class="blai-subrule-gov-field">
-                                <span class="blai-field-label">上下文保护词（命中落在保护词内则跳过，可选）</span>
-                                <input type="text" id="blai-modal-sub-protect-words" class="blai-input" placeholder="逗号或顿号分隔，如：积极, 极限, 归咎于">
+                                <span class="blai-field-label">词汇保护（命中落在复合词内则跳过，可选）</span>
+                                <input type="text" id="blai-modal-sub-protect-words" class="blai-input" placeholder="逗号或顿号分隔，如：闭合着, 配合着, 积极, 极限">
                             </label>
                         </div>
                     </details>

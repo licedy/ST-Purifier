@@ -1,6 +1,7 @@
 /** Owns rendered message-node identity and atomic visual message swapping. It does not own message data mutation, Diff state, or persistence. */
 
 export function getMessageDomNode(index) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return null;
     const chatEl = document.getElementById('chat');
     if (!chatEl || !Number.isInteger(index) || index < 0) return null;
     const selectors = [`.mes[mesid="${index}"]`, `.mes[data-mesid="${index}"]`, `.mes[messageid="${index}"]`, `.mes[data-message-id="${index}"]`];
@@ -106,6 +107,7 @@ export function resolveMessageIndexFromDomNode(node) {
         if (Number.isInteger(n) && n >= 0) return n;
     }
 
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return -1;
     const chatEl = document.getElementById('chat');
     if (!chatEl) return -1;
     const nodes = Array.from(chatEl.querySelectorAll('.mes'));

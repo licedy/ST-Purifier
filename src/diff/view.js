@@ -84,12 +84,14 @@ export function ensureMessageDiffButton(index, messageNode) {
 }
 
 function cleanupStrayDiffButtons(trackedSet) {
-    document.querySelectorAll('.blai-diff-btn[data-index]').forEach((button) => {
-        const index = Number(button.getAttribute('data-index'));
-        const mesNode = button.closest('.mes');
-        const nodeIndex = resolveMessageIndexFromDomNode(mesNode);
-        if (!trackedSet.has(index) || nodeIndex !== index || !isTrackableMessageDomNode(mesNode)) button.remove();
-    });
+    if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+        document.querySelectorAll('.blai-diff-btn[data-index]').forEach((button) => {
+            const index = Number(button.getAttribute('data-index'));
+            const mesNode = button.closest('.mes');
+            const nodeIndex = resolveMessageIndexFromDomNode(mesNode);
+            if (!trackedSet.has(index) || nodeIndex !== index || !isTrackableMessageDomNode(mesNode)) button.remove();
+        });
+    }
     cleanupStrayFloorBadges(trackedSet);
 }
 

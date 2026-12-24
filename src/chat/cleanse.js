@@ -1,24 +1,35 @@
 /**
- * Owns finalized Program cleansing of current chat messages, including message/Swipe
- * mutation and Diff metadata coordination; host DOM rendering is delegated to display.js.
+ * Owns finalized Program cleansing of current chat messages, live historical floor
+ * baseline reconciliation, and Diff metadata coordination; host DOM rendering is delegated to display.js.
  */
 import { extensionName } from '../settings/defaults.js';
 import { getAppContext, getCurrentChatMetadata } from '../host/appContext.js';
+import { streamingRuntimeState } from '../host/streamingState.js';
 import { logger } from '../log.js';
-import { isAssistantMessage } from '../diff/tracking.js';
+import { isAssistantMessage, getLatestTrackableDiffIndices } from '../diff/tracking.js';
 import { refreshDiffViewer } from '../diff/state.js';
 import { ensureMessageDiffButton, injectDiffButtons } from '../diff/view.js';
 import { getMessageDomNode } from '../dom/message.js';
-import { commitCurrentMessageText, getMessageDiffBranchKey } from './messageBranch.js';
-import { getMessageDiffMeta, isMessageDiffReverted, migrateChatDiffMetadata, writeMessageDiffProgram } from '../diff/messageMeta.js';
+import { clearMessageDisplayText, commitCurrentMessageText, getMessageDiffBranchKey, syncCurrentSwipeExtra } from './messageBranch.js';
+import {
+    getMessageDiffMeta,
+    isMessageDiffReverted,
+    migrateChatDiffMetadata,
+    restoreMessageDiffResult,
+    setMessageDiffReverted,
+    writeMessageDiffAiStage,
+    writeMessageDiffProgram,
+} from '../diff/messageMeta.js';
 import { maintainDiffRetention } from '../diff/retention.js';
 import { markHostChatDirtyFromIndex } from '../integrations/tauriTavern.js';
 import { applyScopedReplacements, buildProcessors } from '../rules/engine.js';
+import { markRulesDataDirty } from '../rules/state.js';
 import { queueIncrementalChatSave } from './persistence.js';
 import { markLatestMessageShujukuRewritePending } from '../shujuku/realtime.js';
 import { recordAiRewriteDebug } from '../aiRewrite/debug.js';
 import { refreshMessageDisplay } from './display.js';
 import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
+import { getFloorPinState } from '../governance/floorPins.js';
 
 /**
  * 从事件负载中解析消息索引。
@@ -84,6 +95,7 @@ export function syncMessageDiffMetadata(msg, sourceMes, cleanedMes) {
 /**
  * 清理指定索引消息，记录阶段并刷新已打开的差异视图。
  * @param {number} index 消息索引。
+ * @param {object} [options={}]
  * @returns {boolean} 是否发生数据变更。
  */
 export function cleanseMessageDataAtIndex(index, options = {}) {
@@ -107,18 +119,28 @@ export function cleanseMessageDataAtIndex(index, options = {}) {
 
     const { extension_settings } = getAppContext();
     const settings = extension_settings?.[extensionName] || {};
+    const branchKey = getMessageDiffBranchKey(msg);
+    const floorPins = getFloorPinState(msg, branchKey);
+    const hasCustomPins = floorPins.ignored.size > 0
+        || Object.keys(floorPins.swapOffsets).length > 0
+        || Object.keys(floorPins.manualEdits).length > 0;
     const needsFinalPunctuationPass = settings.punctuationGovernanceEnabled === true
         || settings.cjkPunctuationNormalizeEnabled === true;
 
     const streamingFrame = options.explicitRecleanse !== true
         && !needsFinalPunctuationPass
+        && !hasCustomPins
         && options.streamingFrame?.originalText === sourceMes
         ? options.streamingFrame
         : null;
     // The final streamed Program is already a completed stage, including an unchanged result.
     const cleanedText = streamingFrame
         ? streamingFrame.programText
-        : applyScopedReplacements(sourceMes, { channel: 'display', hashSeed: `floor-${index}` });
+        : applyScopedReplacements(sourceMes, {
+            channel: 'display',
+            hashSeed: `floor-${index}`,
+            floorPins,
+        });
 
     if (typeof msg.mes === 'string') {
         const currentSwipeIndex = Array.isArray(msg.swipes) ? Number(msg.swipe_id) : -1;
@@ -126,7 +148,7 @@ export function cleanseMessageDataAtIndex(index, options = {}) {
             ? msg.swipes[currentSwipeIndex]
             : null;
         const currentSwipeText = typeof currentSwipe === 'string' ? currentSwipe : currentSwipe?.mes;
-        const textCommit = commitCurrentMessageText(msg, cleanedText, getMessageDiffBranchKey(msg));
+        const textCommit = commitCurrentMessageText(msg, cleanedText, branchKey);
         if (!textCommit.ok) return false;
         changed = textCommit.changed;
         if (textCommit.changed) {
@@ -163,6 +185,170 @@ export function cleanseMessageDataAtIndex(index, options = {}) {
         recordAiRewriteDebug('program-commit', details);
     }
     return changed;
+}
+
+/**
+ * Re-evaluates a single tracked assistant floor from its preserved baseline (or initializes its baseline
+ * when opening an existing chat), honoring revert protection, AI polish stages, and per-hit floor pins.
+ * @param {number} index
+ * @param {{ forceRecompute?: boolean, refreshDom?: boolean, allowClobberManual?: boolean, saveChat?: boolean }} [options={}]
+ * @returns {boolean}
+ */
+export function reconcileFloorAtIndex(index, options = {}) {
+    const {
+        forceRecompute = false,
+        refreshDom = true,
+        allowClobberManual = false,
+        saveChat = false,
+    } = options;
+    const { chat, extension_settings } = getAppContext();
+    if (!Array.isArray(chat) || !Number.isInteger(index) || index < 0 || index >= chat.length) return false;
+    const msg = chat[index];
+    if (!isAssistantMessage(msg) || typeof msg.mes !== 'string') return false;
+    if (isMessageDiffReverted(msg)) {
+        if (refreshDom) {
+            const node = getMessageDomNode(index);
+            if (node) ensureMessageDiffButton(index, node);
+            refreshDiffViewer(index);
+        }
+        return false;
+    }
+
+    const settings = extension_settings?.[extensionName] || {};
+    const branchKey = getMessageDiffBranchKey(msg);
+    const meta = getMessageDiffMeta(msg, branchKey);
+    const beforeDisplayText = msg?.extra?.display_text ?? msg?.mes;
+
+    if (!meta) {
+        const dataChanged = cleanseMessageDataAtIndex(index, {
+            diffSourceMes: msg.mes,
+            explicitRecleanse: false,
+        });
+        const displayChanged = beforeDisplayText !== (msg?.extra?.display_text ?? msg?.mes);
+        if (refreshDom) {
+            if (displayChanged) refreshMessageDisplay(index, { emitRenderedEvent: 'auto' });
+            const node = getMessageDomNode(index);
+            if (node) ensureMessageDiffButton(index, node);
+        }
+        if (saveChat && dataChanged) queueIncrementalChatSave();
+        return dataChanged;
+    }
+
+    if (!forceRecompute) {
+        if (refreshDom) {
+            const node = getMessageDomNode(index);
+            if (node) ensureMessageDiffButton(index, node);
+        }
+        return false;
+    }
+
+    // Do not silently clobber a floor that the user manually edited directly in SillyTavern's message editor.
+    if (!allowClobberManual && msg.mes !== meta.programMes) {
+        if (refreshDom) {
+            const node = getMessageDomNode(index);
+            if (node) ensureMessageDiffButton(index, node);
+            refreshDiffViewer(index);
+        }
+        return false;
+    }
+
+    const baseSource = meta.aiMes !== null ? meta.aiMes : meta.originalMes;
+    const floorPins = getFloorPinState(msg, branchKey);
+    const cleanedText = applyScopedReplacements(baseSource, {
+        channel: 'display',
+        hashSeed: `floor-${index}`,
+        floorPins,
+    });
+
+    const commitRes = commitCurrentMessageText(msg, cleanedText, branchKey);
+    if (!commitRes.ok) return false;
+
+    const diffBaselineMes = settings.cjkPunctuationNormalizeEnabled === true
+        ? normalizeScopedCjkPunctuation(meta.originalMes, settings).text
+        : meta.originalMes;
+    const metaChanged = meta.aiMes !== null
+        ? writeMessageDiffAiStage(msg, branchKey, diffBaselineMes, meta.aiMes, msg.mes, meta.aiUnchanged || [])
+        : writeMessageDiffProgram(msg, branchKey, diffBaselineMes, msg.mes);
+
+    const changed = commitRes.changed || metaChanged;
+    if (changed) {
+        markHostChatDirtyFromIndex(index);
+    }
+    const displayChanged = beforeDisplayText !== (msg?.extra?.display_text ?? msg?.mes);
+    if (refreshDom) {
+        if (displayChanged) refreshMessageDisplay(index, { emitRenderedEvent: 'auto' });
+        const node = getMessageDomNode(index);
+        if (node) ensureMessageDiffButton(index, node);
+    }
+    refreshDiffViewer(index);
+    if (saveChat && changed) queueIncrementalChatSave();
+    return changed;
+}
+
+/**
+ * Reconciles all tracked assistant floors in the current chat window against active rules & pins.
+ * @param {{ forceRecompute?: boolean, refreshDom?: boolean }} [options={}]
+ * @returns {number} Number of floors whose text or metadata changed.
+ */
+export function reconcileTrackedChatFloors(options = {}) {
+    if (streamingRuntimeState.isStreamingGeneration === true) return 0;
+    const { forceRecompute = false, refreshDom = true } = options;
+    if (forceRecompute) markRulesDataDirty();
+    buildProcessors();
+    const indices = getLatestTrackableDiffIndices();
+    let changedFloors = 0;
+
+    for (const index of indices) {
+        if (reconcileFloorAtIndex(index, { forceRecompute, refreshDom, saveChat: false })) {
+            changedFloors += 1;
+        }
+    }
+
+    maintainDiffRetention();
+    if (refreshDom) injectDiffButtons();
+    if (changedFloors > 0) {
+        queueIncrementalChatSave();
+    }
+    return changedFloors;
+}
+
+/**
+ * Toggles whole-floor revert protection ("撤回本楼 / 恢复净化") at a given floor index without modal dependency.
+ * @param {number} index
+ * @returns {boolean}
+ */
+export function toggleFloorRevertAtIndex(index) {
+    const { chat } = getAppContext();
+    if (!Array.isArray(chat) || !Number.isInteger(index) || index < 0 || index >= chat.length) return false;
+    const msg = chat[index];
+    if (!isAssistantMessage(msg) || typeof msg.mes !== 'string') return false;
+
+    const branchKey = getMessageDiffBranchKey(msg);
+    if (isMessageDiffReverted(msg)) {
+        if (restoreMessageDiffResult(msg)) {
+            markHostChatDirtyFromIndex(index);
+        } else {
+            // Reverted floor whose retained result was edited or missing: recleanse fresh from current text
+            cleanseMessageDataAtIndex(index, { diffSourceMes: msg.mes, explicitRecleanse: true });
+        }
+    } else {
+        const diffMeta = getMessageDiffMeta(msg, branchKey);
+        if (!diffMeta) return false;
+        const currentText = msg.mes;
+        const commitResult = commitCurrentMessageText(msg, diffMeta.originalMes, branchKey);
+        if (!commitResult.ok) return false;
+        clearMessageDisplayText(msg);
+        syncCurrentSwipeExtra(msg);
+        writeMessageDiffAiStage(msg, branchKey, diffMeta.originalMes, diffMeta.aiMes, currentText, diffMeta.aiUnchanged || []);
+        setMessageDiffReverted(msg, true, branchKey);
+        markHostChatDirtyFromIndex(index);
+    }
+
+    refreshMessageDisplay(index, { allowReloadFallback: true, emitRenderedEvent: 'auto' });
+    injectDiffButtons([index]);
+    refreshDiffViewer(index);
+    queueIncrementalChatSave();
+    return true;
 }
 
 /**
@@ -221,8 +407,7 @@ export function performIncrementalCleanse(payload, options = {}) {
 }
 
 /**
- * 迁移当前聊天的旧差异元数据，并投影最近消息的差异控件。
- * 此路径不执行 Program Rules，也不重新处理历史消息。
+ * 迁移当前聊天的旧差异元数据，并对追踪窗口内尚未建立基线的历史楼层即时执行无损基线净化与角标挂载。
  * @returns {void}
  */
 export function performGlobalChatMaintenance() {
@@ -232,6 +417,5 @@ export function performGlobalChatMaintenance() {
         markHostChatDirtyFromIndex(0);
         queueIncrementalChatSave();
     }
-    maintainDiffRetention();
-    injectDiffButtons();
+    reconcileTrackedChatFloors({ forceRecompute: false, refreshDom: true });
 }

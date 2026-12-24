@@ -14,6 +14,7 @@ import { renderTags } from '../rules/view.js';
 import { getPresetRules } from './model.js';
 import { getPresetForCharacter } from './bindings.js';
 import { refreshCharacterBindingUI, updateToolbarUI } from './view.js';
+import { reconcileTrackedChatFloors } from '../chat/cleanse.js';
 
 function normalizeRulesForPresetComparison(rules) {
     return (Array.isArray(rules) ? rules : []).map((rule) => {
@@ -49,6 +50,9 @@ export function applyPresetByName(name, options = {}) {
     if (!options.skipRender) {
         updateToolbarUI();
         renderTags();
+    }
+    if (!options.skipReconcile) {
+        reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: !options.skipRender });
     }
 }
 

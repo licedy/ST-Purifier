@@ -37,6 +37,7 @@ import {
 } from './matching.js';
 import { collectXmlCommentRanges } from './commentProtection.js';
 import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
+import { buildRadarHitFingerprint, getFloorIgnoredFingerprints } from '../governance/floorPins.js';
 
 // Owns normal-message readiness/scheduling, request orchestration, pending/final-cleanse,
 // retry/cancellation, status UI, and accepted/fallback routing; task checks, matching,
@@ -760,15 +761,30 @@ function buildAiRewriteCandidate(payload, options = {}) {
                 : [],
         }).text
         : rawSourceText;
-    const { wholeMessage, tagName } = getAiXmlScopeTag(taskSettings.aiSettings);
-    const segments = collectAiXmlScopeSegments(sourceText, taskSettings.aiSettings);
+    const { wholeMessage, tagName } = getAiXmlScopeTag(taskSettings.aiSettings, taskSettings.settings);
+    const segments = collectAiXmlScopeSegments(sourceText, taskSettings.aiSettings, { settings: taskSettings.settings });
     if (segments.length === 0) {
         return { task: null, reason: `未找到完整 <${tagName}>...</${tagName}>` };
     }
 
-    const matches = collectAiMatches(sourceText, settings, taskSettings.aiSettings);
+    const ignoredFingerprints = !isAutomatic ? getFloorIgnoredFingerprints(msg) : null;
+    const rawMatches = collectAiMatches(sourceText, settings, taskSettings.aiSettings, {
+        includeMonitor: !isAutomatic,
+    });
+    const matches = ignoredFingerprints && ignoredFingerprints.size > 0
+        ? rawMatches.filter((m) => {
+            if (m?.governance?.channel !== 'monitor') return true;
+            const fp = buildRadarHitFingerprint({
+                channel: 'monitor',
+                ruleName: m.ruleName || '',
+                matchedText: m.matchedText || '',
+                start: m.start,
+            });
+            return !ignoredFingerprints.has(fp);
+        })
+        : rawMatches;
     if (matches.length === 0) {
-        return { task: null, reason: wholeMessage ? '整条消息内未命中 AI 改写规则' : `<${tagName}> 内未命中 AI 改写规则` };
+        return { task: null, reason: wholeMessage ? '整条消息内未命中 AI 润色或软八股监测规则' : `<${tagName}> 内未命中 AI 润色或软八股监测规则` };
     }
     const originalItems = buildRewriteItems(
         sourceText,

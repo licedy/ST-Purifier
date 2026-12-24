@@ -1,6 +1,6 @@
 // Unified Detect & Locate radar scanner on top of the two-level nested scope slicer.
 import { resolveTwoLevelScopePlan } from '../scope/slicer.js';
-import { collectDialogueRanges, isRangeOverlappingAny } from './dialogue.js';
+import { collectDialogueRanges, isMatchProtectedByDialogue } from './dialogue.js';
 import { isMatchProtectedByWords } from './punctuation.js';
 import { compileRegexTarget } from '../rules/regex.js';
 import { buildSimpleTargetPattern, buildTargetLiteralPattern } from '../rules/engine.js';
@@ -106,7 +106,7 @@ export function scanGovernanceRadar(text, settings = {}, options = {}) {
                         }
                         const absStart = range.start + match.index;
                         const absEnd = absStart + matchedText.length;
-                        if (gov.skipDialogue && isRangeOverlappingAny(absStart, absEnd, dialogueRanges)) {
+                        if (gov.skipDialogue && isMatchProtectedByDialogue(absStart, absEnd, dialogueRanges, source)) {
                             continue;
                         }
                         if (gov.protectWords.length > 0 && isMatchProtectedByWords(source, absStart, absEnd, gov.protectWords)) {

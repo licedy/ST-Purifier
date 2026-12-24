@@ -19,10 +19,11 @@ import { closeScopeTagsModal, renderScopeTagsModal } from './scope/view.js';
 import { bindDiffEvents } from './diff/events.js';
 import { injectDiffButtons } from './diff/view.js';
 import { bindFloorBadgeEvents } from './governance/floorBadge.js';
+import { reconcileTrackedChatFloors } from './chat/cleanse.js';
 import { bindDeepCleanEvents } from './deepClean/events.js';
 import { bindComposerButtonAiRewriteEvent, updateComposerButtonSetting } from './aiRewrite/composerButton.js';
 import { bindFeedbackEvents } from './feedback/events.js';
-import { bindTourEvents, offerMainTourFirstUse } from './ui/tour.js';
+import { bindTourEvents } from './ui/tour.js';
 import { bindUiFontScaleEvents } from './ui/fontScale.js';
 
 export function bindEvents() {
@@ -35,8 +36,7 @@ export function bindEvents() {
         showResponsivePage('overview');
         renderTags();
         renderScopeTagsModal();
-        $('#blai-purifier-popup').css('display', 'grid').hide().fadeIn(200);
-        offerMainTourFirstUse();
+        $('#blai-purifier-popup').css('display', 'grid').hide().fadeIn(160);
     };
     bindComposerButtonAiRewriteEvent(eventSource);
     bindFeedbackEvents();
@@ -220,11 +220,13 @@ export function bindEvents() {
                 settings.punctuationGovernanceEnabled = settings.punctuationGovernanceEnabled === false;
                 saveSettingsDebounced();
                 syncAllGovernanceSwitches();
+                reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
                 break;
             case 'cjkPunctuationNormalizeEnabled':
                 settings.cjkPunctuationNormalizeEnabled = settings.cjkPunctuationNormalizeEnabled !== true;
                 saveSettingsDebounced();
                 syncAllGovernanceSwitches();
+                reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
                 break;
             case 'crossFloorRadarEnabled':
                 settings.crossFloorRadarEnabled = settings.crossFloorRadarEnabled === false;

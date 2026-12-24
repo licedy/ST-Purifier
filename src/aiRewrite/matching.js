@@ -15,7 +15,7 @@ import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary
 import { collectXmlCommentRanges, maskXmlCommentRanges } from './commentProtection.js';
 import { collectVariableUpdateRanges, omitVariableUpdates } from '../text/variableUpdates.js';
 import { normalizeSubRuleGovernance } from '../rules/model.js';
-import { collectDialogueRanges, isRangeOverlappingAny } from '../governance/dialogue.js';
+import { collectDialogueRanges, isMatchProtectedByDialogue } from '../governance/dialogue.js';
 import { isMatchProtectedByWords } from '../governance/punctuation.js';
 
 export function getAiXmlScopeTag(aiSettings, settings = null) {
@@ -282,7 +282,7 @@ export function collectAiMatches(text, settings, aiSettings, options = {}) {
                     matcher.regex.lastIndex += 1;
                     continue;
                 }
-                if (gov?.skipDialogue && isRangeOverlappingAny(start, end, dialogueRanges)) {
+                if (gov?.skipDialogue && isMatchProtectedByDialogue(start, end, dialogueRanges, source)) {
                     continue;
                 }
                 if (gov?.protectWords?.length > 0 && isMatchProtectedByWords(source, start, end, gov.protectWords)) {

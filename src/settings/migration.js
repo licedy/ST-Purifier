@@ -13,7 +13,7 @@ import { normalizeRuleActivationSafety } from '../rules/model.js';
 import { mergeScopeTagsWithBuiltins, migrateLegacyCleanseInsideScopeSettings, normalizeOptionalXmlTagNameInput, normalizeScopeExcludePatternList, normalizeScopeTagBuiltinDismissedList, normalizeScopeTagCollapsedGroupList, normalizeScopeTagGroupList, normalizeTargetScopeTagList } from '../scope/model.js';
 export { migrateLegacyCleanseInsideScopeSettings };
 import { normalizeZhVariantSettings, restoreZhDictionaryPackageFromCache } from '../zh/dictionary.js';
-import { buildFlavorWorkshopRulePack, FLAVOR_FULL_PRESET_NAME } from '../governance/flavorPresets.js';
+import { buildFlavorWorkshopRulePack, DEFAULT_PURIFIER_PRESET_NAME, LEGACY_FLAVOR_PRESET_NAME } from '../governance/flavorPresets.js';
 
 const { extension_settings } = extensionsModule;
 
@@ -197,6 +197,12 @@ export function ensureSettingsShape() {
     if (!['snippet', 'full'].includes(settings.diffViewMode)) settings.diffViewMode = 'snippet';
     if (settings.diffButtonInExtraMenu === undefined) settings.diffButtonInExtraMenu = false;
     if (settings.showBottomDiffButton === undefined) settings.showBottomDiffButton = true;
+    if (settings.trackedDiffLimitDefault8Applied !== true) {
+        if (settings.diffTrackedMessageLimit === undefined || Number(settings.diffTrackedMessageLimit) === 3) {
+            settings.diffTrackedMessageLimit = 8;
+        }
+        settings.trackedDiffLimitDefault8Applied = true;
+    }
     settings.diffTrackedMessageLimit = normalizeDiffTrackedMessageLimit(settings.diffTrackedMessageLimit);
     if (!['auto', 'light', 'dark'].includes(settings.themeMode)) settings.themeMode = 'auto';
     if (settings.logLevel === undefined) settings.logLevel = 2;
@@ -213,6 +219,7 @@ export function ensureSettingsShape() {
     if (settings.showFloorBadge === undefined) settings.showFloorBadge = true;
     settings.showFloorBadge = settings.showFloorBadge !== false;
     settings.flavorFullPresetSeeded = settings.flavorFullPresetSeeded === true;
+    settings.purifierDefaultPackV2Applied = settings.purifierDefaultPackV2Applied === true;
     settings.showComposerAiRewriteButton = settings.showComposerAiRewriteButton === true;
     settings.shujukuAutoProgramRewriteEnabled = normalizeShujukuAutoProgramRewriteEnabled(settings.shujukuAutoProgramRewriteEnabled);
     normalizeZhVariantSettings(settings);
@@ -220,7 +227,7 @@ export function ensureSettingsShape() {
         settings.zhVariantCompatEnabled = false;
     }
     if (settings.protectPersonaDescription === undefined) settings.protectPersonaDescription = false;
-    if (settings.guidedTourSeen === undefined) settings.guidedTourSeen = { main: true, deepClean: true };
+    settings.guidedTourSeen = { main: true, deepClean: true };
     normalizeAiRewriteSettings(settings);
     if (settings.legacySettingsCopied === undefined) settings.legacySettingsCopied = false;
     cleanupInvalidPresetBindings();
@@ -318,23 +325,50 @@ export function migrateOldData() {
             }
         }
 
-        if (settings.flavorFullPresetSeeded !== true) {
+        if (settings.flavorFullPresetSeeded !== true || settings.purifierDefaultPackV2Applied !== true) {
             const hadAnyRules = Array.isArray(settings.rules) && settings.rules.length > 0;
             const hadAnyPresets = Object.keys(settings.presets || {}).length > 0;
-            if (!Object.prototype.hasOwnProperty.call(settings.presets, FLAVOR_FULL_PRESET_NAME)) {
-                const fullFlavorRules = buildFlavorWorkshopRulePack();
-                normalizeRulesListShape(fullFlavorRules);
-                settings.presets[FLAVOR_FULL_PRESET_NAME] = buildPresetEntry(
-                    fullFlavorRules,
+            const defaultPackRules = buildFlavorWorkshopRulePack();
+            normalizeRulesListShape(defaultPackRules);
+
+            const wasUsingLegacyFlavorPreset = settings.activePreset === LEGACY_FLAVOR_PRESET_NAME;
+            const hadOnlyLegacyFlavorRules = hadAnyRules
+                && settings.rules.every((r) => String(r?.name || '').startsWith('滤味·'));
+
+            if (Object.prototype.hasOwnProperty.call(settings.presets, LEGACY_FLAVOR_PRESET_NAME)) {
+                delete settings.presets[LEGACY_FLAVOR_PRESET_NAME];
+            }
+            if (settings.defaultPreset === LEGACY_FLAVOR_PRESET_NAME) {
+                settings.defaultPreset = DEFAULT_PURIFIER_PRESET_NAME;
+            }
+            Object.keys(settings.characterBindings || {}).forEach((key) => {
+                if (settings.characterBindings[key] === LEGACY_FLAVOR_PRESET_NAME) {
+                    settings.characterBindings[key] = DEFAULT_PURIFIER_PRESET_NAME;
+                }
+            });
+            Object.keys(settings.chatCompletionPresetBindings || {}).forEach((key) => {
+                if (settings.chatCompletionPresetBindings[key] === LEGACY_FLAVOR_PRESET_NAME) {
+                    settings.chatCompletionPresetBindings[key] = DEFAULT_PURIFIER_PRESET_NAME;
+                }
+            });
+
+            if (!Object.prototype.hasOwnProperty.call(settings.presets, DEFAULT_PURIFIER_PRESET_NAME)
+                || settings.purifierDefaultPackV2Applied !== true) {
+                settings.presets[DEFAULT_PURIFIER_PRESET_NAME] = buildPresetEntry(
+                    defaultPackRules,
                     getCurrentPresetAiRewriteSettings(settings.aiRewrite),
                 );
             }
-            if (!hadAnyRules && !hadAnyPresets && !settings.activePreset) {
-                settings.rules = clonePlain(getPresetRules(settings.presets[FLAVOR_FULL_PRESET_NAME]));
-                settings.activePreset = FLAVOR_FULL_PRESET_NAME;
+
+            if ((!hadAnyRules && !hadAnyPresets && !settings.activePreset)
+                || wasUsingLegacyFlavorPreset
+                || hadOnlyLegacyFlavorRules) {
+                settings.rules = clonePlain(getPresetRules(settings.presets[DEFAULT_PURIFIER_PRESET_NAME]));
+                settings.activePreset = DEFAULT_PURIFIER_PRESET_NAME;
                 markRulesDataDirty();
             }
             settings.flavorFullPresetSeeded = true;
+            settings.purifierDefaultPackV2Applied = true;
         }
         saveSettingsDebounced();
     }

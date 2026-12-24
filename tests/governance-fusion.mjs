@@ -280,22 +280,22 @@ test('AI Rewrite matcher skips monitor/prompt-only rules and honors skipDialogue
 
 test('Flavor Workshop curated rule pack merges idempotently and serializes cleanly via rule governance helpers', () => {
     const pack = buildFlavorWorkshopRulePack();
-    assert.equal(pack.length, 18);
+    assert.equal(pack.length, 12);
     assert.ok(pack.every((rule) => rule.name && Array.isArray(rule.subRules) && rule.subRules.length > 0));
-    assert.ok(pack.some((rule) => rule.name.includes('导致')));
-    assert.ok(pack.some((rule) => rule.name.includes('不是…而是…')));
-    assert.ok(pack.some((rule) => rule.name.includes('去文言')));
+    assert.ok(pack.some((rule) => rule.name.includes('分句手术')));
+    assert.ok(pack.some((rule) => rule.name.includes('句壳拆解')));
+    assert.ok(pack.some((rule) => rule.name.includes('词池平替')));
 
     const userRule = { name: '用户自定义规则', enabled: true, subRules: [{ mode: 'text', targets: ['测试词'], replacements: ['替换词'] }] };
     const first = mergeFlavorWorkshopRulePack([userRule]);
-    assert.equal(first.addedGroups, 18);
+    assert.equal(first.addedGroups, 12);
     assert.equal(first.skippedGroups, 0);
-    assert.equal(first.nextRules.length, 19);
+    assert.equal(first.nextRules.length, 13);
 
     const second = mergeFlavorWorkshopRulePack(first.nextRules);
     assert.equal(second.addedGroups, 0);
-    assert.equal(second.skippedGroups, 18);
-    assert.equal(second.nextRules.length, 19);
+    assert.equal(second.skippedGroups, 12);
+    assert.equal(second.nextRules.length, 13);
 
     const sub = { mode: 'text', targets: ['A'], replacements: ['B'] };
     assert.equal(hasAdvancedGovernance(sub), false);

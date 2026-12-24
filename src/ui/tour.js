@@ -115,10 +115,10 @@ function requiredTarget(step) {
 }
 
 const mainSteps = [
-    { title: '净化工坊的四个工作区', badge: '基础', body: '「治理」工作台集中管理六大核心滤味引擎、方案库与多策略规则；「副 API」配置副模型局部润色；「范围」配置两级正文标签切片、生图块/注释屏蔽与深度净化；「工具」包含角色绑定、前文透视与本地诊断。', target: activeNavigationTarget },
-    { page: 'overview', title: '当前治理方案与滤味全量包', badge: '基础', body: '这里切换当前生效的治理方案，并可随时一键切换或恢复完整的 18 组《滤味工坊·全量完整版》独立方案。', target: currentRulesetTourTarget },
-    { page: 'overview', title: '导入与导出方案', badge: '基础', body: '支持直接导入或导出完整治理方案与副 API 生成限制配置。', target: '[data-blai-click-proxy="#blai-preset-import"]' },
-    { page: 'overview', title: '规则工作台', badge: '核心', body: '支持按关键词即时筛选、按策略（删词净化 / 词池轮换 / 密度闸门 / 仅不喂AI / 雷达监测 / 副API润色）分类查看。\n\n点击任意规则行即可一键直接编辑并自动保存，无需层层跳转弹窗。', target: ruleToolsTourTarget },
+    { title: '净化工坊的四个工作区', badge: '基础', body: '「净化」工作台统一管理全局治理闸门、预设方案库与七大底层算子规则；「副 API」配置副模型局部整句润色；「范围」配置两级正文标签切片、生图块/注释屏蔽与深度净化；「工具」包含角色绑定、前文透视与本地诊断。', target: activeNavigationTarget },
+    { page: 'overview', title: '当前规则方案与默认全能包', badge: '基础', body: '这里切换当前生效的规则方案，首次启用自带开箱即用的《净化工坊·默认全能规则集》，也可随时恢复默认或补齐内置规则。', target: currentRulesetTourTarget },
+    { page: 'overview', title: '导入与导出方案', badge: '基础', body: '支持直接导入或导出完整规则方案与副 API 生成限制配置。', target: '[data-blai-click-proxy="#blai-preset-import"]' },
+    { page: 'overview', title: '统一规则工作台', badge: '核心', body: '支持按关键词即时筛选、按七大算子（分句手术 / 直删瘦身 / 句壳拆解 / 词池平替 / 避敏混淆 / 仅不喂AI / 监测胶囊 / 副API润色）分类查看。\n\n行内即可一键切换通道、开关分句骨架或点击直编。', target: ruleToolsTourTarget },
     { page: 'ai', title: '副 API 局部润色', badge: '按需', body: '配置兼容 OpenAI 格式的副模型接口、API Key 与模型。\n\n标记为「副 API 改写」的规则组会调用此处配置的副模型对命中片段做局部润色，并经二次防复油校验后写回。', target: '#blai-ai-connection-title' },
     { page: 'ai', title: '采样与请求参数', badge: '高级', body: '调节温度、Top P、Top K、Max Tokens、重试、超时与单次上下文上限等参数。', target: aiAdvancedGenerationTourTarget },
     { page: 'clean', title: '两级嵌套范围与一键屏蔽', badge: '核心', body: '一级「目标正文标签（白名单）」指定只净化哪些正文容器（如 <context>）；二级「内部保护与屏蔽」在正文内一键剥离状态栏标签、image###…### 生图块、HTML 注释与代码块，彻底杜绝误伤非正文指令。', target: '#blai-clean-scope-title' },

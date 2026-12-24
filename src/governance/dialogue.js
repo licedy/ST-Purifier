@@ -108,3 +108,54 @@ export function isRangeOverlappingAny(start, end, ranges = []) {
     }
     return false;
 }
+
+/**
+ * Checks whether a narration match [start, end) should be skipped due to dialogue quote protection.
+ * Protects any match inside or crossing a dialogue quote, while allowing narration shell patterns
+ * (such as `某种名为“嫉妒”的情绪`) that strictly enclose a short punctuation-free inline scare-quote label.
+ * @param {number} start
+ * @param {number} end
+ * @param {Array<{start: number, end: number}>} ranges
+ * @param {string} [sourceText='']
+ * @returns {boolean}
+ */
+export function isMatchProtectedByDialogue(start, end, ranges = [], sourceText = '') {
+    if (!Array.isArray(ranges) || ranges.length === 0) return false;
+    let lo = 0;
+    let hi = ranges.length - 1;
+    let hitIndex = -1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const range = ranges[mid];
+        if (end <= range.start) {
+            hi = mid - 1;
+        } else if (start >= range.end) {
+            lo = mid + 1;
+        } else {
+            hitIndex = mid;
+            hi = mid - 1;
+        }
+    }
+    if (hitIndex < 0) return false;
+
+    for (let i = hitIndex; i < ranges.length; i++) {
+        const range = ranges[i];
+        if (range.start >= end) break;
+        if (range.end <= start) continue;
+
+        const strictlyEnclosed = start < range.start && range.end < end;
+        const spanLen = range.end - range.start;
+        if (strictlyEnclosed && spanLen >= 2 && spanLen <= 12) {
+            if (!sourceText) continue;
+            const inner = sourceText.length === (end - start)
+                ? sourceText.slice(range.start - start + 1, range.end - start - 1)
+                : sourceText.slice(range.start + 1, range.end - 1);
+            if (!/[，,。！？!?：:；;\n]/u.test(inner)) {
+                continue;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+

@@ -44,8 +44,8 @@ export function updateLegacyPurifierWarning() {
 
 const responsivePageMetadata = {
     overview: {
-        title: '治理工作台',
-        description: '管理核心滤味引擎、方案库与多策略文本治理规则。',
+        title: '净化工坊',
+        description: '管理七大句法与词汇净化算子、预设方案与实时历史楼层治理。',
     },
     ai: {
         title: '副 API 润色',

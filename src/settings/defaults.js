@@ -3,7 +3,7 @@ export const legacyExtensionName = "ultimate_purifier";
 export const extensionName = "ultimate_purifier_ai_rewrite";
 export const modifiedExtensionName = "ultimate_purifier_ai_rewrite_modified";
 export const minTrackedDiffMessages = 1;
-export const defaultTrackedDiffMessages = 3;
+export const defaultTrackedDiffMessages = 8;
 export const maxTrackedDiffMessages = 20;
 export const aiRewritePromptProtocolVersion = 8;
 
@@ -353,6 +353,8 @@ export const defaultSettings = {
     aiRewriteGuardEnabled: true,
     showFloorBadge: true,
     flavorFullPresetSeeded: false,
+    purifierDefaultPackV2Applied: false,
+    trackedDiffLimitDefault8Applied: false,
     showComposerAiRewriteButton: false,
     shujukuAutoProgramRewriteEnabled: false,
     zhVariantCompatEnabled: false,
@@ -368,8 +370,8 @@ export const defaultSettings = {
     },
     protectPersonaDescription: false,
     guidedTourSeen: {
-        main: false,
-        deepClean: false,
+        main: true,
+        deepClean: true,
     },
     aiRewrite: { ...defaultAiRewriteSettings },
     legacySettingsCopied: false,

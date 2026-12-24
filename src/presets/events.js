@@ -14,6 +14,7 @@ import { getPresetBindingUsage } from './bindings.js';
 import { applyCharacterPresetBinding, applyPresetByName, hasActivePresetUnsavedChanges } from './application.js';
 import { refreshCharacterBindingUI, updateToolbarUI } from './view.js';
 import { renderTags } from '../rules/view.js';
+import { reconcileTrackedChatFloors } from '../chat/cleanse.js';
 import { showRiskConfirmModal, showToast } from '../ui/notifications.js';
 
 function removeBindingEntriesForPreset(bindingMap, presetName) {
@@ -261,6 +262,7 @@ function importPresetAndSwitch() {
     saveSettingsDebounced();
     updateToolbarUI();
     renderTags();
+    reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
     closeImportChoiceModal();
     showToast(`已导入并切换：${name}`);
 }
@@ -279,6 +281,7 @@ function importPresetAsTemporaryPreview() {
     saveSettingsDebounced();
     updateToolbarUI();
     renderTags();
+    reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
     closeImportChoiceModal();
 }
 
@@ -443,6 +446,7 @@ export function bindPresetEvents() {
             saveSettingsDebounced();
             renderTags();
             updateToolbarUI();
+            reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
             showToast('删除成功');
         }
     });
@@ -459,6 +463,7 @@ export function bindPresetEvents() {
         saveSettingsDebounced();
         updateToolbarUI();
         renderTags(); // 必须重新渲染以清空列表
+        reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: true });
         showToast(`已新建存档：${name}`);
     });
 

@@ -649,18 +649,28 @@
 .blai-diff-radar-clear,
 .blai-floor-pin-ignore,
 .blai-floor-clear-pins,
-.blai-floor-open-diff {
+.blai-floor-open-diff,
+.blai-floor-ai-polish,
+.blai-floor-toggle-revert,
+.blai-floor-hit-btn {
     appearance: none !important;
-    border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35)) !important;
+    border: 1px solid color-mix(in srgb, currentColor 20%, transparent) !important;
     background: transparent !important;
     color: inherit !important;
-    border-radius: 5px !important;
-    padding: 2px 7px !important;
-    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    border-radius: 6px !important;
+    padding: 3px 9px !important;
+    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
     line-height: 1.4 !important;
     cursor: pointer !important;
     white-space: nowrap !important;
+    flex-shrink: 0 !important;
     transition: background-color 0.15s ease, border-color 0.15s ease !important;
+}
+
+.blai-floor-ai-polish {
+    border-color: color-mix(in srgb, var(--accent-color, #2563eb) 42%, transparent) !important;
+    color: var(--accent-color, inherit) !important;
+    font-weight: 600 !important;
 }
 
 .blai-diff-radar-ignore {
@@ -671,9 +681,12 @@
 .blai-diff-radar-clear:hover,
 .blai-floor-pin-ignore:hover,
 .blai-floor-clear-pins:hover,
-.blai-floor-open-diff:hover {
-    background: color-mix(in srgb, var(--accent-color, #4f8a6e) 14%, transparent) !important;
-    border-color: color-mix(in srgb, var(--accent-color, #4f8a6e) 45%, transparent) !important;
+.blai-floor-open-diff:hover,
+.blai-floor-ai-polish:hover,
+.blai-floor-toggle-revert:hover,
+.blai-floor-hit-btn:hover {
+    background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent) !important;
+    border-color: color-mix(in srgb, var(--accent-color, #2563eb) 45%, transparent) !important;
 }
 
 .blai-diff-radar-footer {
@@ -683,24 +696,25 @@
 }
 
 .blai-floor-badge {
-    margin: 8px 0 4px !important;
-    border: 1px solid color-mix(in srgb, currentColor 16%, transparent) !important;
+    margin: 10px 0 4px !important;
+    border: 1px solid color-mix(in srgb, currentColor 14%, transparent) !important;
     border-radius: 8px !important;
-    background: color-mix(in srgb, currentColor 4%, transparent) !important;
+    background: color-mix(in srgb, currentColor 3%, transparent) !important;
     font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
-    line-height: 1.45 !important;
+    line-height: 1.5 !important;
+    font-variant-numeric: tabular-nums !important;
     overflow: hidden !important;
 }
 
 .blai-floor-badge-summary {
     display: flex !important;
     align-items: center !important;
-    flex-wrap: wrap !important;
-    gap: 6px 8px !important;
-    padding: 5px 10px !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 6px 12px !important;
     cursor: pointer !important;
     list-style: none !important;
-    opacity: 0.85 !important;
+    opacity: 0.86 !important;
     user-select: none !important;
 }
 
@@ -708,71 +722,154 @@
     display: none !important;
 }
 
+.blai-floor-badge-summary::after {
+    content: "展开" !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    opacity: 0.65 !important;
+    flex-shrink: 0 !important;
+}
+
+.blai-floor-badge[open] > .blai-floor-badge-summary::after {
+    content: "收起" !important;
+}
+
 .blai-floor-badge-summary:hover {
     opacity: 1 !important;
 }
 
-.blai-floor-badge-title {
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 4px !important;
-    font-weight: 600 !important;
-    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
-}
-
-.blai-floor-badge-chips {
-    display: inline-flex !important;
-    align-items: center !important;
-    flex-wrap: wrap !important;
-    gap: 5px !important;
-}
-
-.blai-floor-chip {
-    display: inline-flex !important;
-    align-items: center !important;
-    padding: 1px 6px !important;
-    border-radius: 4px !important;
-    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+.blai-floor-badge-kicker {
+    font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
     font-weight: 500 !important;
+    min-width: 0 !important;
 }
 
-.blai-floor-chip-clean {
-    background: rgba(56, 142, 92, 0.16) !important;
-    color: #2e8b57 !important;
-}
-
-.blai-floor-chip-ai {
-    background: rgba(59, 130, 246, 0.16) !important;
-    color: #3b82f6 !important;
-}
-
-.blai-floor-chip-radar {
-    background: rgba(139, 92, 246, 0.16) !important;
-    color: #8b5cf6 !important;
-}
-
-.blai-floor-chip-cross {
-    background: rgba(217, 119, 6, 0.16) !important;
-    color: #d97706 !important;
-}
-
-.blai-floor-chip-muted {
-    background: color-mix(in srgb, currentColor 10%, transparent) !important;
-    opacity: 0.78 !important;
+.blai-floor-sep {
+    opacity: 0.45 !important;
+    margin: 0 3px !important;
 }
 
 .blai-floor-badge-body {
     display: flex !important;
     flex-direction: column !important;
-    gap: 8px !important;
-    padding: 8px 10px !important;
-    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent) !important;
+    gap: 10px !important;
+    padding: 10px 12px !important;
+    border-top: 1px solid color-mix(in srgb, currentColor 11%, transparent) !important;
 }
 
+.blai-floor-badge-toolbar {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+}
+
+.blai-floor-section {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
+    padding-top: 6px !important;
+    border-top: 1px solid color-mix(in srgb, currentColor 9%, transparent) !important;
+}
+
+.blai-floor-section-head {
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    opacity: 0.68 !important;
+    font-weight: 600 !important;
+}
+
+.blai-floor-hit-list,
 .blai-floor-badge-list {
     display: flex !important;
     flex-direction: column !important;
     gap: 6px !important;
+}
+
+.blai-floor-hit-row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 6px 10px !important;
+    padding: 6px 8px !important;
+    border-radius: 6px !important;
+    border: 1px solid color-mix(in srgb, currentColor 10%, transparent) !important;
+    background: color-mix(in srgb, currentColor 2%, transparent) !important;
+}
+
+.blai-floor-hit-row.is-ignored {
+    opacity: 0.64 !important;
+}
+
+.blai-floor-hit-main {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 2px !important;
+    min-width: 0 !important;
+    flex: 1 1 220px !important;
+}
+
+.blai-floor-hit-meta {
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    opacity: 0.68 !important;
+}
+
+.blai-floor-hit-diff {
+    display: flex !important;
+    align-items: baseline !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+    word-break: break-word !important;
+}
+
+.blai-floor-hit-before {
+    opacity: 0.72 !important;
+    text-decoration: line-through !important;
+}
+
+.blai-floor-hit-arrow {
+    opacity: 0.5 !important;
+}
+
+.blai-floor-hit-after {
+    text-decoration: none !important;
+    font-weight: 600 !important;
+}
+
+.blai-floor-hit-after.is-deleted {
+    font-weight: 500 !important;
+    opacity: 0.75 !important;
+}
+
+.blai-floor-hit-actions {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    flex-shrink: 0 !important;
+}
+
+.blai-floor-inline-editor {
+    flex: 1 1 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    margin-top: 4px !important;
+}
+
+.blai-floor-inline-input {
+    flex: 1 1 auto !important;
+    min-width: 120px !important;
+    padding: 4px 8px !important;
+    border-radius: 6px !important;
+    border: 1px solid color-mix(in srgb, currentColor 24%, transparent) !important;
+    background: transparent !important;
+    color: inherit !important;
+    font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+}
+
+.blai-floor-punct-note {
+    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
+    opacity: 0.75 !important;
 }
 
 .blai-floor-badge-row {
@@ -787,9 +884,20 @@
     display: flex !important;
     align-items: baseline !important;
     flex-wrap: wrap !important;
-    gap: 5px !important;
+    gap: 6px !important;
     min-width: 0 !important;
     flex: 1 1 auto !important;
+}
+
+.blai-floor-monitor-kind {
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 600 !important;
+    opacity: 0.78 !important;
+}
+
+.blai-floor-monitor-kind.is-cross {
+    color: #d97706 !important;
+    opacity: 1 !important;
 }
 
 .blai-floor-badge-snippet {
@@ -801,12 +909,3 @@
     opacity: 0.76 !important;
     font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
 }
-
-.blai-floor-badge-actions {
-    display: flex !important;
-    align-items: center !important;
-    flex-wrap: wrap !important;
-    gap: 6px !important;
-}
-
-
