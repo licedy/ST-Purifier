@@ -1,4 +1,4 @@
-声明：本项目基于【Veridis Rewrite（屏蔽词净化助手 AI 改写版）】（https://github.com/The-Veridis-Lion/Veridis-Rewrite）进行二次修改与适配，仅限个人自用，原项目版权归原作者所有。
+声明：本项目基于【Veridis Rewrite（屏蔽词净化助手 AI 改写版）】（ https://github.com/The-Veridis-Lion/Veridis-Rewrite） 进行二次修改与适配，仅限个人自用，原项目版权归原作者所有。
 
 # 净化工坊（ST-Purifier）
 
