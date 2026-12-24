@@ -12,6 +12,7 @@ import { computeTextFingerprint, pickDeterministicFromPool } from '../governance
 import { collectDialogueRanges, isRangeOverlappingAny } from '../governance/dialogue.js';
 import { isMatchProtectedByWords, stitchDeletedBoundary } from '../governance/punctuation.js';
 import { applyPunctuationFloodGovernance } from '../governance/punctuationGovernance.js';
+import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
 
 // Final Program and temporary streaming replacement owner; callers own mutation and persistence.
 
@@ -862,38 +863,71 @@ export function applyScopedCompiledReplacements(originalText, processors = [], s
 }
 
 export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, processors = [], scopeSettings = {}, ranges = [], options = {}) {
-    const source = String(originalText ?? '');
-    let valid = Array.isArray(ranges) && ranges.every((range) => Number.isInteger(range?.start)
+    let source = String(originalText ?? '');
+    let inputRanges = Array.isArray(ranges) ? ranges : [];
+    let valid = Array.isArray(ranges) && inputRanges.every((range) => Number.isInteger(range?.start)
         && Number.isInteger(range?.end)
         && range.start >= 0
         && range.end >= range.start
         && range.end <= source.length);
-    if (!source || !valid) return { text: source, ranges: [...ranges], valid };
+    if (!source || !valid) return { text: source, ranges: [...inputRanges], valid };
+
+    let effectiveOptions = options;
+    const scopePlanOpts = buildScopePlanOptionsForSettings(scopeSettings, effectiveOptions);
+
+    if (scopeSettings?.cjkPunctuationNormalizeEnabled === true
+        && !effectiveOptions.streamingChoices
+        && effectiveOptions.skipCjkPunctuationNormalize !== true) {
+        const rawProtected = Array.isArray(effectiveOptions.protectedRanges) ? effectiveOptions.protectedRanges : [];
+        const taggedTracked = [
+            ...inputRanges.map((range, idx) => ({ ...range, __blaiKind: 'tracked', __blaiIdx: idx })),
+            ...rawProtected.map((range, idx) => ({ start: range.start, end: range.end, __blaiKind: 'protected', __blaiIdx: idx })),
+        ];
+        const cjkNorm = normalizeScopedCjkPunctuation(source, scopeSettings, {
+            trackedRanges: taggedTracked,
+            protectedRanges: rawProtected,
+            allowUnclosedTarget: scopePlanOpts.allowUnclosedTarget,
+            allowUnclosedProtected: scopePlanOpts.allowUnclosedProtected,
+            useZhVariantCompat: scopePlanOpts.useZhVariantCompat,
+            zhVariantOptions: scopePlanOpts.zhVariantOptions,
+        });
+        source = cjkNorm.text;
+        valid = valid && cjkNorm.valid;
+        inputRanges = cjkNorm.ranges
+            .filter((item) => item.__blaiKind === 'tracked')
+            .map(({ __blaiKind, __blaiIdx, ...rest }) => rest);
+        if (rawProtected.length > 0) {
+            const projectedProtected = cjkNorm.ranges
+                .filter((item) => item.__blaiKind === 'protected')
+                .map(({ start, end }) => ({ start, end }));
+            effectiveOptions = { ...effectiveOptions, protectedRanges: projectedProtected };
+        }
+    }
 
     const processorList = Array.isArray(processors) ? processors : [];
     const plan = resolveTwoLevelScopePlan(
         source,
         scopeSettings,
-        buildScopePlanOptionsForSettings(scopeSettings, options),
+        scopePlanOpts,
     );
 
     const anyNeedsDialogue = processorList.some((proc) => proc?.governance?.skipDialogue === true);
     const globalDialogueRanges = anyNeedsDialogue ? collectDialogueRanges(source) : [];
-    const anyNeedsHash = options.channel === 'prompt'
+    const anyNeedsHash = effectiveOptions.channel === 'prompt'
         || processorList.some((proc) => proc?.governance?.pickStrategy === 'hash');
-    const sharedHashSeed = options.hashSeed || (anyNeedsHash ? computeTextFingerprint(source) : '');
+    const sharedHashSeed = effectiveOptions.hashSeed || (anyNeedsHash ? computeTextFingerprint(source) : '');
     const sharedDensityMap = buildDensityGateStateMap(
         source,
         plan.editableRanges,
         processorList,
         globalDialogueRanges,
-        options.protectedRanges || [],
+        effectiveOptions.protectedRanges || [],
     );
     const sharedOccurrenceCounters = new Map();
 
     const transformRange = (start, end, shouldTransform) => {
         const localRanges = [];
-        for (const range of ranges) {
+        for (const range of inputRanges) {
             if (range.end <= start || range.start >= end) continue;
             if (range.start < start || range.end > end) {
                 valid = false;
@@ -903,14 +937,14 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
         }
         const segment = source.slice(start, end);
         const localOptions = {
-            ...options,
+            ...effectiveOptions,
             scopeStart: start,
             hashSeed: sharedHashSeed,
             _dialogueRanges: sliceRangesToLocal(globalDialogueRanges, start, end),
             _densityState: sharedDensityMap,
             _occurrenceCounters: sharedOccurrenceCounters,
-            ...(options.protectedRanges ? {
-                protectedRanges: sliceRangesToLocal(options.protectedRanges, start, end),
+            ...(effectiveOptions.protectedRanges ? {
+                protectedRanges: sliceRangesToLocal(effectiveOptions.protectedRanges, start, end),
             } : {}),
         };
         const result = shouldTransform
@@ -937,7 +971,7 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
 
     if (plan.editableRanges.length === 0) {
         appendRange(0, source.length, false);
-        if (trackedRanges.length !== ranges.length) valid = false;
+        if (trackedRanges.length !== inputRanges.length) valid = false;
         return { text: output, ranges: trackedRanges, valid };
     }
 
@@ -955,19 +989,19 @@ export function applyScopedCompiledReplacementsWithTrackedRanges(originalText, p
     }
 
     // Handle zero-length tracked ranges located exactly on slice boundaries or EOF.
-    if (trackedRanges.length !== ranges.length && ranges.some((range) => range.start === range.end)) {
+    if (trackedRanges.length !== inputRanges.length && inputRanges.some((range) => range.start === range.end)) {
         valid = false;
-    } else if (trackedRanges.length !== ranges.length) {
+    } else if (trackedRanges.length !== inputRanges.length) {
         valid = false;
     }
 
     if (scopeSettings?.punctuationGovernanceEnabled === true
-        && !options.streamingChoices
-        && options.skipPunctuationGovernance !== true) {
+        && !effectiveOptions.streamingChoices
+        && effectiveOptions.skipPunctuationGovernance !== true) {
         const punctResult = applyPunctuationFloodGovernance(output, scopeSettings, {
             trackedRanges,
-            useZhVariantCompat: options.useZhVariantCompat === true,
-            zhVariantOptions: options.zhVariantOptions,
+            useZhVariantCompat: effectiveOptions.useZhVariantCompat === true,
+            zhVariantOptions: effectiveOptions.zhVariantOptions,
         });
         return {
             text: punctResult.text,

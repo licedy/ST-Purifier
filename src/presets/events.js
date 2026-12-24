@@ -114,12 +114,40 @@ function getImportPresetName() {
     return String($('#blai-import-preset-name').val() || '').trim();
 }
 
+function restoreViewportAfterModalClose() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const active = document.activeElement;
+    if (active && typeof active.blur === 'function' && active !== document.body) {
+        active.blur();
+    }
+    const resetScroll = () => {
+        try {
+            if (document.documentElement) document.documentElement.scrollTop = 0;
+            if (document.body) document.body.scrollTop = 0;
+            window.scrollTo?.(0, 0);
+        } catch {
+            // Ignore restricted scroll environments.
+        }
+    };
+    resetScroll();
+    if (typeof window.setTimeout === 'function') {
+        window.setTimeout(resetScroll, 60);
+    }
+}
+
 function closeImportChoiceModal() {
     presetsRuntimeState.importPresetDraft = null;
+    const modalEl = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('blai-preset-import-choice-modal')
+        : null;
+    if (modalEl && document.activeElement && typeof modalEl.contains === 'function' && modalEl.contains(document.activeElement)) {
+        document.activeElement.blur?.();
+    }
     $('#blai-preset-import-choice-modal')
         .removeClass('blai-is-open')
         .attr('aria-hidden', 'true')
         .hide();
+    restoreViewportAfterModalClose();
 }
 
 function openImportChoiceModal(rules, defaultName, aiRewriteSettings = null) {
@@ -145,7 +173,13 @@ function openImportChoiceModal(rules, defaultName, aiRewriteSettings = null) {
         .css('display', 'flex');
     // iOS browsers sometimes need a layout pass after the file picker returns.
     $modal[0]?.getBoundingClientRect();
-    window.setTimeout(() => $('#blai-import-preset-name').trigger('focus').trigger('select'), 50);
+    const isCoarseOrCompact = Boolean(
+        globalThis.matchMedia?.('(pointer: coarse)')?.matches
+        || (typeof window !== 'undefined' && window.innerWidth <= 1024)
+    );
+    if (!isCoarseOrCompact) {
+        window.setTimeout(() => $('#blai-import-preset-name').trigger('focus').trigger('select'), 50);
+    }
 }
 
 function confirmBeforeImportChoiceIfUnsaved() {

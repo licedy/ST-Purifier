@@ -16,6 +16,7 @@ import { generationLifecycle } from '../host/generationLifecycle.js';
 import { trimCopiedBoundaryDialogue } from './boundaryDialogue.js';
 import { trimAddedNarrationCopies } from './narrationCopies.js';
 import { validateAndGuardAiReplacements } from '../governance/aiGuard.js';
+import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
 
 // Owns Original-based AI/fallback composition, the final normal Program pass,
 // manual tail preservation, and the atomic message/Swipe + branch-provenance commit.
@@ -140,9 +141,17 @@ function applyRewritePlan(task, selectedReplacements, mode) {
         return { appliedCount: 0, reason: 'message-stage-changed' };
     }
     // Edited manual sources are frozen at request creation; history changes only on commit.
-    const originalText = task.automatic === true ? currentText : task.originalText;
+    const normalizeIfEnabled = (txt) => (task.settings?.cjkPunctuationNormalizeEnabled === true
+        ? normalizeScopedCjkPunctuation(txt, task.settings, {
+            protectedRanges: task.aiSettings?.protectXmlComments === true
+                ? collectXmlCommentRanges(txt)
+                : [],
+        }).text
+        : txt);
+    const originalText = task.automatic === true ? normalizeIfEnabled(currentText) : task.originalText;
     const rebaseFromCurrentText = task.automatic !== true && task.rebaseFromCurrentText === true;
-    if (rebaseFromCurrentText && (originalText !== currentText || task.claimedMessageText !== currentText)) {
+    const expectedRawManualText = typeof task.rawSourceText === 'string' ? task.rawSourceText : originalText;
+    if (rebaseFromCurrentText && (expectedRawManualText !== currentText || task.claimedMessageText !== currentText)) {
         return { appliedCount: 0, reason: 'manual-source-changed' };
     }
     const tailState = task.automatic !== true && !rebaseFromCurrentText
@@ -215,13 +224,15 @@ function applyRewritePlan(task, selectedReplacements, mode) {
     const unchangedCount = mode === 'ai' ? guarded.replacements.filter((item) =>
         !isGuardedRejection(item)
         && item.rewritten === originalText.slice(item.start, item.end)).length : 0;
-    const composition = applyResolvedReplacements(originalText, guarded.replacements);
+    const rawComposition = applyResolvedReplacements(originalText, guarded.replacements);
+    const composition = { text: normalizeIfEnabled(rawComposition.text) };
     // Run only normal Program rules on the composition, never temporary streaming replacements.
     const programText = applyScopedCompiledReplacements(
         composition.text,
         task.programProcessors,
         task.settings,
         {
+            skipCjkPunctuationNormalize: true,
             protectedRanges: task.aiSettings?.protectXmlComments === true
                 ? collectXmlCommentRanges(composition.text)
                 : [],

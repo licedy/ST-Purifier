@@ -7,8 +7,11 @@ import { getAppContext } from '../host/appContext.js';
 import { refreshDiffViewer } from '../diff/state.js';
 import { markRulesDataDirty, rulesUiState } from './state.js';
 import { applyGovernanceToSubRule, buildRuleActivationConfirmMessage, getRuleActivationWarning, isRuleActivationWarningEnabled, normalizeRuleActivationSafety, parseInputToWords, parseProtectWordsInput } from './model.js';
-import { mergeFlavorWorkshopRulePack } from '../governance/flavorPresets.js';
+import { FLAVOR_FULL_PRESET_NAME, buildFlavorWorkshopRulePack, mergeFlavorWorkshopRulePack } from '../governance/flavorPresets.js';
 import { validateRegexTargetInput } from './regex.js';
+import { applyPresetByName } from '../presets/application.js';
+import { markPresetsUiDirty } from '../presets/state.js';
+import { updateToolbarUI } from '../presets/view.js';
 import { buildPresetEntry, deepClone, getCurrentPresetAiRewriteSettings, getPresetAiRewriteSettings, getPresetRules } from '../presets/model.js';
 import { showRiskConfirmModal, showRiskInfoModal, showToast } from '../ui/notifications.js';
 import {
@@ -173,9 +176,13 @@ function isRelatedDirectSubruleFlow() {
     return rulesUiState.searchEditFlow.active === true && rulesUiState.searchEditFlow.returnMode === 'related';
 }
 
+function isWorkbenchDirectSubruleFlow() {
+    return rulesUiState.searchEditFlow.active === true && rulesUiState.searchEditFlow.returnMode === 'workbench';
+}
+
 function openRuleEditTarget(ruleIndex, subRuleIndex, returnMode) {
     openEditModal(ruleIndex, { source: 'search', returnMode, subRuleIndex });
-    if (subRuleIndex >= 0 && returnMode !== 'group') {
+    if (returnMode !== 'group') {
         openSingleRuleModal(subRuleIndex, { hideEditModal: true });
     }
 }
@@ -513,11 +520,38 @@ export function bindRuleEvents() {
     $(document).off('change', '.batch-item-checkbox').on('change', '.batch-item-checkbox', () => syncBatchSelectionStateFromDom(extension_settings[extensionName].rules || []));
 
     $(document).off('click', '#blai-open-new-rule-btn').on('click', '#blai-open-new-rule-btn', () => openEditModal(-1));
+
+    $(document).off('click', '#blai-activate-flavor-preset-btn').on('click', '#blai-activate-flavor-preset-btn', () => {
+        const settings = extension_settings[extensionName];
+        if (!settings.presets || typeof settings.presets !== 'object') {
+            settings.presets = {};
+        }
+        const fullPack = buildFlavorWorkshopRulePack();
+        const existingEntry = settings.presets[FLAVOR_FULL_PRESET_NAME];
+        const existingRules = getPresetRules(existingEntry);
+        if (!existingEntry || existingRules.length < fullPack.length) {
+            const { nextRules } = mergeFlavorWorkshopRulePack(existingRules);
+            settings.presets[FLAVOR_FULL_PRESET_NAME] = buildPresetEntry(
+                nextRules.length >= fullPack.length ? nextRules : fullPack,
+                getPresetAiRewriteSettings(existingEntry) || getCurrentPresetAiRewriteSettings(settings.aiRewrite)
+            );
+        }
+        settings.flavorFullPresetSeeded = true;
+        rulesUiState.inlineFilterKeyword = '';
+        rulesUiState.inlineFilterCategory = 'all';
+        markPresetsUiDirty(true);
+        applyPresetByName(FLAVOR_FULL_PRESET_NAME);
+        saveSettingsDebounced();
+        updateToolbarUI();
+        renderTags();
+        showToast(`已切换至《${FLAVOR_FULL_PRESET_NAME}》（共 ${(settings.rules || []).length} 组完整规则）`);
+    });
+
     $(document).off('click', '#blai-import-flavor-pack-btn').on('click', '#blai-import-flavor-pack-btn', () => {
         const currentRules = extension_settings[extensionName].rules || [];
         const { nextRules, addedGroups, skippedGroups } = mergeFlavorWorkshopRulePack(currentRules);
         if (addedGroups === 0) {
-            showToast('滤味工坊精选规则包已在当前规则集中，无需重复导入。');
+            showToast('滤味工坊全量规则包已全部在当前方案中，无需重复并入。');
             return;
         }
         extension_settings[extensionName].rules = nextRules;
@@ -526,7 +560,82 @@ export function bindRuleEvents() {
         renderTags();
         window.setTimeout(() => focusLatestRuleCard(), 60);
         const skipNote = skippedGroups > 0 ? `（已跳过 ${skippedGroups} 组同名规则）` : '';
-        showToast(`已导入 ${addedGroups} 组滤味工坊精选规则${skipNote}`);
+        showToast(`已并入 ${addedGroups} 组滤味工坊完整规则${skipNote}`);
+    });
+
+    $(document).off('input', '#blai-inline-rule-search').on('input', '#blai-inline-rule-search', function() {
+        rulesUiState.inlineFilterKeyword = String($(this).val() || '');
+        rulesUiState.rulesUiDirty = true;
+        renderTagsPreserveBatchSelection();
+    });
+
+    $(document).off('click', '#blai-inline-rule-search-clear').on('click', '#blai-inline-rule-search-clear', () => {
+        rulesUiState.inlineFilterKeyword = '';
+        $('#blai-inline-rule-search').val('').trigger('focus');
+        rulesUiState.rulesUiDirty = true;
+        renderTagsPreserveBatchSelection();
+    });
+
+    $(document).off('click', '#blai-purifier-popup .blai-wb-filter-tab').on('click', '#blai-purifier-popup .blai-wb-filter-tab', function(e) {
+        e.preventDefault();
+        const nextCategory = String($(this).attr('data-rule-filter') || 'all');
+        if (rulesUiState.inlineFilterCategory === nextCategory) return;
+        rulesUiState.inlineFilterCategory = nextCategory;
+        rulesUiState.rulesUiDirty = true;
+        renderTagsPreserveBatchSelection();
+    });
+
+    $(document).off('click', '#blai-expand-all-groups-btn').on('click', '#blai-expand-all-groups-btn', function(e) {
+        e.preventDefault();
+        rulesUiState.allGroupsExpanded = !rulesUiState.allGroupsExpanded;
+        if (!rulesUiState.allGroupsExpanded) {
+            rulesUiState.expandedGroupIndexes = [];
+        }
+        rulesUiState.rulesUiDirty = true;
+        renderTagsPreserveBatchSelection();
+    });
+
+    $(document).off('click', '.blai-card-expand-btn').on('click', '.blai-card-expand-btn', function(e) {
+        e.preventDefault();
+        const index = Number($(this).attr('data-index'));
+        if (!Number.isInteger(index) || index < 0) return;
+        const expanded = new Set(Array.isArray(rulesUiState.expandedGroupIndexes) ? rulesUiState.expandedGroupIndexes : []);
+        if (expanded.has(index)) expanded.delete(index);
+        else expanded.add(index);
+        rulesUiState.expandedGroupIndexes = [...expanded];
+        rulesUiState.rulesUiDirty = true;
+        renderTagsPreserveBatchSelection();
+    });
+
+    $(document).off('click', '.blai-card-add-subrule').on('click', '.blai-card-add-subrule', function(e) {
+        e.preventDefault();
+        const ruleIndex = Number($(this).attr('data-index'));
+        const rules = extension_settings[extensionName].rules || [];
+        if (!Number.isInteger(ruleIndex) || ruleIndex < 0 || ruleIndex >= rules.length) return;
+        openRuleEditTarget(ruleIndex, -1, 'workbench');
+    });
+
+    $(document).off('click', '.blai-wb-row-main').on('click', '.blai-wb-row-main', function(e) {
+        e.preventDefault();
+        const ruleIndex = Number($(this).attr('data-rule-index'));
+        const subRuleIndex = Number($(this).attr('data-subrule-index'));
+        const rules = extension_settings[extensionName].rules || [];
+        if (!Number.isInteger(ruleIndex) || ruleIndex < 0 || ruleIndex >= rules.length) return;
+        const subRules = rules[ruleIndex]?.subRules || [];
+        if (!Number.isInteger(subRuleIndex) || subRuleIndex < 0 || subRuleIndex >= subRules.length) return;
+        openRuleEditTarget(ruleIndex, subRuleIndex, 'workbench');
+    });
+
+    $(document).off('change', '.blai-wb-subrule-toggle').on('change', '.blai-wb-subrule-toggle', function() {
+        const ruleIndex = Number($(this).attr('data-rule-index'));
+        const subRuleIndex = Number($(this).attr('data-subrule-index'));
+        const rules = extension_settings[extensionName].rules || [];
+        const targetSubRule = rules[ruleIndex]?.subRules?.[subRuleIndex];
+        if (!targetSubRule) return;
+        targetSubRule.enabled = $(this).prop('checked') === true;
+        markRulesDataDirty();
+        saveSettingsDebounced();
+        renderTagsPreserveBatchSelection();
     });
     $(document).off('click keydown', '.blai-rule-risk-indicator').on('click keydown', '.blai-rule-risk-indicator', function(event) {
         if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
@@ -703,6 +812,7 @@ export function bindRuleEvents() {
         const aiPromptTemplate = String($('#blai-modal-sub-ai-prompt').val() || '').trim();
         const isDirectSearchFlow = isSearchDirectSubruleFlow();
         const isRelatedFlow = isRelatedDirectSubruleFlow();
+        const isWorkbenchFlow = isWorkbenchDirectSubruleFlow();
 
         if (mode === 'regex') {
             const validation = validateRegexTargetField();
@@ -762,8 +872,8 @@ export function bindRuleEvents() {
         }
 
         clearRegexTargetValidationState();
-        if (isDirectSearchFlow || isRelatedFlow) {
-            const saveResult = saveCurrentEditingRule({ toastMessage: '条目保存成功', focusLatest: false });
+        if (isDirectSearchFlow || isRelatedFlow || isWorkbenchFlow) {
+            const saveResult = saveCurrentEditingRule({ toastMessage: '条目已保存', focusLatest: false });
             if (!saveResult.ok) return;
             $('#blai-subrule-edit-modal').fadeOut(150, () => {
                 $('#blai-rule-edit-modal').hide();
@@ -785,7 +895,7 @@ export function bindRuleEvents() {
 
     $(document).off('click', '#blai-modal-sub-cancel').on('click', '#blai-modal-sub-cancel', () => {
         clearRegexTargetValidationState();
-        if (isSearchDirectSubruleFlow() || isRelatedDirectSubruleFlow()) {
+        if (isSearchDirectSubruleFlow() || isRelatedDirectSubruleFlow() || isWorkbenchDirectSubruleFlow()) {
             const shouldReturnSearch = isSearchDirectSubruleFlow();
             $('#blai-subrule-edit-modal').fadeOut(150, () => {
                 $('#blai-rule-edit-modal').hide();

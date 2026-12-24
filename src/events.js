@@ -30,6 +30,8 @@ export function bindEvents() {
     const openPurifier = () => {
         updateToolbarUI();
         updateLegacyPurifierWarning();
+        syncPromptChannelToggle();
+        syncAllGovernanceSwitches();
         showResponsivePage('overview');
         renderTags();
         renderScopeTagsModal();
@@ -120,6 +122,12 @@ export function bindEvents() {
     };
     syncSkipUserToggle();
 
+    const syncOverviewGovTile = (govKey, enabled) => {
+        $(`#blai-purifier-popup .blai-gov-tile[data-gov-key="${govKey}"]`)
+            .attr('aria-pressed', String(enabled))
+            .toggleClass('is-active', Boolean(enabled));
+    };
+
     const syncPromptChannelToggle = () => {
         const enabled = settings.promptChannelEnabled !== false;
         $('#blai-prompt-channel-toggle')
@@ -127,6 +135,7 @@ export function bindEvents() {
             .attr('title', enabled ? '关闭 Prompt 上下文防传染通道' : '开启 Prompt 上下文防传染通道')
             .find('.blai-switch-state')
             .text(enabled ? '开启' : '关闭');
+        syncOverviewGovTile('promptChannelEnabled', enabled);
     };
     syncPromptChannelToggle();
 
@@ -138,10 +147,22 @@ export function bindEvents() {
             .text(enabled ? '开启' : '关闭');
     };
     const syncAllGovernanceSwitches = () => {
-        syncGovernanceSwitch('#blai-punctuation-gov-toggle', settings.punctuationGovernanceEnabled !== false, '标点防泛滥治理');
-        syncGovernanceSwitch('#blai-cross-floor-radar-toggle', settings.crossFloorRadarEnabled !== false, '跨楼层复读雷达与防传染');
-        syncGovernanceSwitch('#blai-ai-guard-toggle', settings.aiRewriteGuardEnabled !== false, 'AI 改写防复油二次校验');
-        syncGovernanceSwitch('#blai-floor-badge-toggle', settings.showFloorBadge !== false, '楼层尾轻量诊断角标');
+        const punctGov = settings.punctuationGovernanceEnabled !== false;
+        const cjkPunct = settings.cjkPunctuationNormalizeEnabled === true;
+        const radarGov = settings.crossFloorRadarEnabled !== false;
+        const aiGuard = settings.aiRewriteGuardEnabled !== false;
+        const floorBadge = settings.showFloorBadge !== false;
+        syncGovernanceSwitch('#blai-punctuation-gov-toggle', punctGov, '标点防泛滥治理');
+        syncGovernanceSwitch('#blai-cjk-punct-norm-toggle', cjkPunct, 'Claude 正文英文标点转中文');
+        syncGovernanceSwitch('#blai-cross-floor-radar-toggle', radarGov, '跨楼层复读雷达与防传染');
+        syncGovernanceSwitch('#blai-ai-guard-toggle', aiGuard, 'AI 改写防复油二次校验');
+        syncGovernanceSwitch('#blai-floor-badge-toggle', floorBadge, '楼层尾轻量诊断角标');
+        syncOverviewGovTile('promptChannelEnabled', settings.promptChannelEnabled !== false);
+        syncOverviewGovTile('punctuationGovernanceEnabled', punctGov);
+        syncOverviewGovTile('cjkPunctuationNormalizeEnabled', cjkPunct);
+        syncOverviewGovTile('crossFloorRadarEnabled', radarGov);
+        syncOverviewGovTile('aiRewriteGuardEnabled', aiGuard);
+        syncOverviewGovTile('showFloorBadge', floorBadge);
     };
     syncAllGovernanceSwitches();
 
@@ -188,41 +209,78 @@ export function bindEvents() {
         syncSkipUserToggle();
     });
 
+    const toggleGovernanceSettingByKey = (govKey) => {
+        switch (govKey) {
+            case 'promptChannelEnabled':
+                settings.promptChannelEnabled = settings.promptChannelEnabled === false;
+                saveSettingsDebounced();
+                syncPromptChannelToggle();
+                break;
+            case 'punctuationGovernanceEnabled':
+                settings.punctuationGovernanceEnabled = settings.punctuationGovernanceEnabled === false;
+                saveSettingsDebounced();
+                syncAllGovernanceSwitches();
+                break;
+            case 'cjkPunctuationNormalizeEnabled':
+                settings.cjkPunctuationNormalizeEnabled = settings.cjkPunctuationNormalizeEnabled !== true;
+                saveSettingsDebounced();
+                syncAllGovernanceSwitches();
+                break;
+            case 'crossFloorRadarEnabled':
+                settings.crossFloorRadarEnabled = settings.crossFloorRadarEnabled === false;
+                saveSettingsDebounced();
+                syncAllGovernanceSwitches();
+                injectDiffButtons();
+                break;
+            case 'aiRewriteGuardEnabled':
+                settings.aiRewriteGuardEnabled = settings.aiRewriteGuardEnabled === false;
+                saveSettingsDebounced();
+                syncAllGovernanceSwitches();
+                break;
+            case 'showFloorBadge':
+                settings.showFloorBadge = settings.showFloorBadge === false;
+                saveSettingsDebounced();
+                syncAllGovernanceSwitches();
+                injectDiffButtons();
+                break;
+            default:
+                break;
+        }
+    };
+
+    $(document).off('click', '#blai-purifier-popup .blai-gov-tile[data-gov-key]').on('click', '#blai-purifier-popup .blai-gov-tile[data-gov-key]', function(e) {
+        e.preventDefault();
+        toggleGovernanceSettingByKey(String($(this).attr('data-gov-key') || ''));
+    });
+
     $(document).off('click', '#blai-prompt-channel-toggle').on('click', '#blai-prompt-channel-toggle', function(e) {
         e.preventDefault();
-        settings.promptChannelEnabled = settings.promptChannelEnabled === false;
-        saveSettingsDebounced();
-        syncPromptChannelToggle();
+        toggleGovernanceSettingByKey('promptChannelEnabled');
     });
 
     $(document).off('click', '#blai-punctuation-gov-toggle').on('click', '#blai-punctuation-gov-toggle', function(e) {
         e.preventDefault();
-        settings.punctuationGovernanceEnabled = settings.punctuationGovernanceEnabled === false;
-        saveSettingsDebounced();
-        syncAllGovernanceSwitches();
+        toggleGovernanceSettingByKey('punctuationGovernanceEnabled');
+    });
+
+    $(document).off('click', '#blai-cjk-punct-norm-toggle').on('click', '#blai-cjk-punct-norm-toggle', function(e) {
+        e.preventDefault();
+        toggleGovernanceSettingByKey('cjkPunctuationNormalizeEnabled');
     });
 
     $(document).off('click', '#blai-cross-floor-radar-toggle').on('click', '#blai-cross-floor-radar-toggle', function(e) {
         e.preventDefault();
-        settings.crossFloorRadarEnabled = settings.crossFloorRadarEnabled === false;
-        saveSettingsDebounced();
-        syncAllGovernanceSwitches();
-        injectDiffButtons();
+        toggleGovernanceSettingByKey('crossFloorRadarEnabled');
     });
 
     $(document).off('click', '#blai-ai-guard-toggle').on('click', '#blai-ai-guard-toggle', function(e) {
         e.preventDefault();
-        settings.aiRewriteGuardEnabled = settings.aiRewriteGuardEnabled === false;
-        saveSettingsDebounced();
-        syncAllGovernanceSwitches();
+        toggleGovernanceSettingByKey('aiRewriteGuardEnabled');
     });
 
     $(document).off('click', '#blai-floor-badge-toggle').on('click', '#blai-floor-badge-toggle', function(e) {
         e.preventDefault();
-        settings.showFloorBadge = settings.showFloorBadge === false;
-        saveSettingsDebounced();
-        syncAllGovernanceSwitches();
-        injectDiffButtons();
+        toggleGovernanceSettingByKey('showFloorBadge');
     });
 
     $(document).off('click', '.blai-persona-description-protect-toggle').on('click', '.blai-persona-description-protect-toggle', function(e) {

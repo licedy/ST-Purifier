@@ -9,10 +9,10 @@
                         <i class="fas fa-question" aria-hidden="true"></i>
                     </button>
                 </div>
-                <strong id="blai-responsive-title" class="blai-global-heading" data-title>首页</strong>
+                <strong id="blai-responsive-title" class="blai-global-heading" data-title>治理工作台</strong>
                 <div class="blai-global-actions">
-                    <span id="blai-responsive-model-pill" class="blai-global-model-label">AI 改写</span>
-                    <button id="blai-preset-save" type="button" class="blai-global-icon-button" title="保存当前规则集" aria-label="保存当前规则集">
+                    <span id="blai-responsive-model-pill" class="blai-global-model-label">副 API 润色</span>
+                    <button id="blai-preset-save" type="button" class="blai-global-icon-button" title="保存当前方案" aria-label="保存当前方案">
                         <i class="fas fa-floppy-disk" aria-hidden="true"></i>
                     </button>
                     <button id="blai-close-btn" type="button" class="blai-global-icon-button" title="关闭" aria-label="关闭">
@@ -22,37 +22,42 @@
                 <p
                     id="blai-responsive-description"
                     class="blai-global-description"
-                >管理规则集、查看统计并编辑规则。</p>
+                >管理核心滤味引擎、方案库与多策略文本治理规则。</p>
             </header>
             <div class="app-main">
                 <nav class="rail">
                     <div class="brand" aria-label="净化工坊"><img src="{{logoUrl}}" alt=""></div>
-                    <button type="button" class="rail-btn active" data-page-target="overview"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/></svg><span>首页</span></button><button type="button" class="rail-btn" data-page-target="ai"><svg viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M5 8h14"/></svg><span>AI</span></button><button type="button" class="rail-btn" data-page-target="clean"><svg viewBox="0 0 24 24"><path d="M4 14c4-9 12-9 16 0"/><path d="M8 14c2 4 6 4 8 0"/><path d="M12 4v3M5 7l2 2M19 7l-2 2"/></svg><span>净化</span></button><button type="button" class="rail-btn" data-page-target="tools"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4z"/></svg><span>工具</span></button>
+                    <button type="button" class="rail-btn active" data-page-target="overview"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/></svg><span>治理</span></button><button type="button" class="rail-btn" data-page-target="ai"><svg viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M5 8h14"/></svg><span>副 API</span></button><button type="button" class="rail-btn" data-page-target="clean"><svg viewBox="0 0 24 24"><path d="M4 14c4-9 12-9 16 0"/><path d="M8 14c2 4 6 4 8 0"/><path d="M12 4v3M5 7l2 2M19 7l-2 2"/></svg><span>范围</span></button><button type="button" class="rail-btn" data-page-target="tools"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4z"/></svg><span>工具</span></button>
                 </nav>
                 <div class="pages">
                     <section class="page-panel active blai-home-page" data-page="overview">
-                        <section class="blai-home-dataset" aria-label="数据集信息与操作">
+                        <section class="blai-home-dataset" aria-label="方案管理与统计">
                             <div id="blai-legacy-purifier-warning" class="blai-legacy-warning" role="status" aria-live="polite" hidden>
                                 <div class="blai-legacy-warning-icon" aria-hidden="true"><i class="fas fa-triangle-exclamation"></i></div>
                                 <div class="blai-legacy-warning-main">
-                                    <div class="blai-legacy-warning-title">检测到旧版 purifier</div>
-                                    <div class="blai-legacy-warning-text">旧版与 AI 版只能保留一个，请在 SillyTavern 扩展管理中关闭旧插件。</div>
+                                    <div class="blai-legacy-warning-title">检测到旧版或重复安装目录</div>
+                                    <div class="blai-legacy-warning-text">请仅保留 ST-Purifier 目录版本，并在扩展管理中关闭或移除旧目录（如旧版 purifier / Veridis-Rewrite）。</div>
                                 </div>
-                                <button id="blai-close-legacy-plugin" type="button" class="blai-legacy-warning-action">关闭旧插件</button>
+                                <button id="blai-close-legacy-plugin" type="button" class="blai-legacy-warning-action">定位旧插件</button>
                             </div>
                             <div class="blai-home-dataset-row">
                                 <div class="blai-home-dataset-summary">
                                     <label class="blai-home-preset-field">
-                                        <span class="blai-visually-hidden">当前规则集</span>
-                                        <select id="blai-preset-select" class="blai-home-preset-select" aria-label="当前规则集"></select>
+                                        <span class="blai-visually-hidden">当前治理方案</span>
+                                        <select id="blai-preset-select" class="blai-home-preset-select" aria-label="当前治理方案"></select>
                                     </label>
-                                    <div class="blai-home-metrics" aria-label="规则集统计">
-                                        <span class="blai-home-metric"><b id="blai-rule-group-count">0</b> 规则组</span>
-                                        <span class="blai-home-metric"><b id="blai-ai-rule-count">0</b> AI 项</span>
+                                    <div class="blai-home-metrics" aria-label="方案统计">
+                                        <span class="blai-home-metric"><b id="blai-rule-group-count">0</b> 组</span>
+                                        <span class="blai-home-metric-sep" aria-hidden="true">·</span>
+                                        <span class="blai-home-metric"><b id="blai-subrule-total-count">0</b> 条</span>
+                                        <span class="blai-home-metric-sep" aria-hidden="true">·</span>
+                                        <span class="blai-home-metric"><b id="blai-ai-rule-count">0</b> 副API</span>
+                                        <span class="blai-home-metric-sep" aria-hidden="true">·</span>
                                         <span class="blai-home-metric"><b id="blai-ai-enabled-status">AI 启用中</b></span>
                                     </div>
                                 </div>
-                                <div class="blai-home-dataset-actions" aria-label="规则集操作">
+                                <div class="blai-home-dataset-actions" aria-label="方案操作">
+                                    <button id="blai-activate-flavor-preset-btn" type="button" class="blai-home-flavor-preset-action" title="一键切换或恢复完整的 18 组《滤味工坊·全量完整版》独立方案"><i class="fas fa-layer-group" aria-hidden="true"></i><span>滤味全量</span></button>
                                     <button type="button" data-blai-click-proxy="#blai-preset-new"><i class="fas fa-plus" aria-hidden="true"></i><span>新建</span></button>
                                     <button type="button" data-blai-click-proxy="#blai-preset-rename"><i class="fas fa-pen-to-square" aria-hidden="true"></i><span>重命名</span></button>
                                     <button type="button" data-blai-click-proxy="#blai-preset-import"><i class="fas fa-file-import" aria-hidden="true"></i><span>导入</span></button>
@@ -62,22 +67,94 @@
                             </div>
                         </section>
 
+                        <section class="blai-gov-strip" aria-label="核心治理引擎">
+                            <div class="blai-gov-strip-head">
+                                <h2>核心治理引擎</h2>
+                                <span class="blai-gov-strip-note">跟随两级正文范围生效 · 自动保护对白与屏蔽块</span>
+                            </div>
+                            <div class="blai-gov-grid">
+                                <button type="button" class="blai-gov-tile" data-gov-key="promptChannelEnabled" aria-pressed="true">
+                                    <span class="blai-gov-tile-copy">
+                                        <strong>Prompt 防传染</strong>
+                                        <small>发给模型前静默洗净旧楼层，不破前缀缓存</small>
+                                    </span>
+                                    <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
+                                </button>
+                                <button type="button" class="blai-gov-tile" data-gov-key="punctuationGovernanceEnabled" aria-pressed="true">
+                                    <span class="blai-gov-tile-copy">
+                                        <strong>标点防泛滥</strong>
+                                        <small>限制旁白连续标点、破折号与省略号密度</small>
+                                    </span>
+                                    <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
+                                </button>
+                                <button type="button" class="blai-gov-tile" data-gov-key="cjkPunctuationNormalizeEnabled" aria-pressed="false">
+                                    <span class="blai-gov-tile-copy">
+                                        <strong>Claude 标点转中文</strong>
+                                        <small>中文段落内英文标点无感转全角，不进透视窗</small>
+                                    </span>
+                                    <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
+                                </button>
+                                <button type="button" class="blai-gov-tile" data-gov-key="crossFloorRadarEnabled" aria-pressed="true">
+                                    <span class="blai-gov-tile-copy">
+                                        <strong>跨楼层防复读</strong>
+                                        <small>追踪近 4 层重复起手收尾并静默裁减传染</small>
+                                    </span>
+                                    <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
+                                </button>
+                                <button type="button" class="blai-gov-tile" data-gov-key="aiRewriteGuardEnabled" aria-pressed="true">
+                                    <span class="blai-gov-tile-copy">
+                                        <strong>副 API 防复油</strong>
+                                        <small>写回前拦截副模型过度扩写或新添油腻套词</small>
+                                    </span>
+                                    <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
+                                </button>
+                                <button type="button" class="blai-gov-tile" data-gov-key="showFloorBadge" aria-pressed="true">
+                                    <span class="blai-gov-tile-copy">
+                                        <strong>楼层尾诊断角标</strong>
+                                        <small>在命中净化或雷达的楼层尾显示轻量折叠角标</small>
+                                    </span>
+                                    <span class="blai-gov-tile-switch" aria-hidden="true"><span></span></span>
+                                </button>
+                            </div>
+                        </section>
+
                         <div class="blai-home-sticky-controls">
-                            <section class="blai-home-toolbar" aria-label="规则集工具栏">
-                                <h2>规则集</h2>
+                            <section class="blai-home-toolbar" aria-label="规则工作台工具栏">
+                                <div class="blai-home-toolbar-title">
+                                    <h2>规则工作台</h2>
+                                    <span id="blai-wb-filter-summary" class="blai-wb-filter-summary">点击任意条目可直接编辑</span>
+                                </div>
                                 <div class="blai-home-toolbar-actions">
-                                    <button id="blai-open-new-rule-btn" type="button" class="blai-home-toolbar-button blai-home-toolbar-button-primary"><i class="fas fa-plus" aria-hidden="true"></i><span>添加</span></button>
-                                    <button id="blai-import-flavor-pack-btn" type="button" class="blai-home-toolbar-button" title="一键导入滤味工坊精选规则包（可自由编辑）" aria-label="一键导入滤味工坊精选规则包"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span>滤味包</span></button>
-                                    <button id="blai-preset-search" type="button" class="blai-home-toolbar-button"><i class="fas fa-magnifying-glass" aria-hidden="true"></i><span>搜索</span></button>
-                                    <button id="blai-batch-toggle" type="button" class="blai-home-toolbar-button" aria-expanded="false" aria-controls="blai-batch-operations"><i class="fas fa-list-check" aria-hidden="true"></i><span>编辑分组</span></button>
-                                    <button id="blai-rule-sort-toggle" type="button" class="blai-home-toolbar-button" title="反转当前分组顺序" aria-label="反转当前分组顺序"><i class="fas fa-arrows-up-down" aria-hidden="true"></i><span>反序排序</span></button>
+                                    <button id="blai-open-new-rule-btn" type="button" class="blai-home-toolbar-button blai-home-toolbar-button-primary"><i class="fas fa-plus" aria-hidden="true"></i><span>新建分组</span></button>
+                                    <button id="blai-import-flavor-pack-btn" type="button" class="blai-home-toolbar-button" title="将《滤味工坊·全量完整版》中当前方案缺失的规则组并入当前方案" aria-label="将滤味工坊全量规则并入当前方案"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span>并入滤味包</span></button>
+                                    <button id="blai-expand-all-groups-btn" type="button" class="blai-home-toolbar-button" aria-pressed="false"><i class="fas fa-angles-down" aria-hidden="true"></i><span>展开全部</span></button>
+                                    <button id="blai-batch-toggle" type="button" class="blai-home-toolbar-button" aria-expanded="false" aria-controls="blai-batch-operations"><i class="fas fa-list-check" aria-hidden="true"></i><span>批量管理</span></button>
+                                    <button id="blai-rule-sort-toggle" type="button" class="blai-home-toolbar-button" title="反转当前分组顺序" aria-label="反转当前分组顺序"><i class="fas fa-arrows-up-down" aria-hidden="true"></i><span>反序</span></button>
+                                    <button id="blai-preset-search" type="button" class="blai-home-toolbar-button" title="打开独立详情搜索窗" aria-label="打开独立详情搜索窗"><i class="fas fa-magnifying-glass" aria-hidden="true"></i><span>详搜</span></button>
                                 </div>
                             </section>
 
+                            <div class="blai-wb-filter-row" aria-label="规则即时筛选">
+                                <div class="blai-wb-search-box">
+                                    <i class="fas fa-magnifying-glass blai-wb-search-icon" aria-hidden="true"></i>
+                                    <input id="blai-inline-rule-search" type="text" value="" placeholder="筛选分组名、备注说明、查找词或替换词…" autocomplete="off" aria-label="即时筛选规则">
+                                    <button id="blai-inline-rule-search-clear" type="button" class="blai-wb-search-clear" aria-label="清空筛选" hidden>&times;</button>
+                                </div>
+                                <div class="blai-wb-filter-tabs" role="tablist" aria-label="按治理策略筛选">
+                                    <button type="button" class="blai-wb-filter-tab is-active" data-rule-filter="all">全部</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="clean">删词净化</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="hash">词池轮换</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="density">密度闸门</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="prompt">仅不喂AI</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="monitor">雷达监测</button>
+                                    <button type="button" class="blai-wb-filter-tab" data-rule-filter="ai">副API润色</button>
+                                </div>
+                            </div>
+
                             <section class="blai-home-batch-panel" id="blai-batch-operations" aria-label="批量编辑面板">
                                 <div class="blai-home-batch-heading">
-                                    <strong>批量编辑模式</strong>
-                                    <span>规则集</span>
+                                    <strong>批量管理模式</strong>
+                                    <span>勾选下方分组可批量启停、复制转移或删除</span>
                                 </div>
                                 <div class="blai-home-batch-actions">
                                     <button type="button" id="blai-btn-select-all" aria-label="全选"><i class="far fa-square-check" aria-hidden="true"></i><span>全选</span></button>
@@ -88,7 +165,7 @@
                             </section>
                         </div>
 
-                        <section class="blai-home-rules" aria-label="规则卡片列表">
+                        <section class="blai-home-rules" aria-label="治理规则分组列表">
                             <div id="blai-home-rule-grid" class="blai-home-rule-grid"></div>
                         </section>
                     </section>
@@ -256,6 +333,12 @@
                                                 </button>
                                                 <input id="blai-target-scope-quick-input" type="text" value="" placeholder="输入目标标签，例如 context 或 <context>//正文" aria-label="输入要添加的目标正文标签">
                                             </div>
+                                            <div class="blai-scope-quick-presets" aria-label="常用目标正文标签">
+                                                <span class="blai-scope-quick-label">一键填入：</span>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="target" data-scope-preset-value="<context>//正文">&lt;context&gt; 正文</button>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="target" data-scope-preset-value="<content>//正文">&lt;content&gt; 正文</button>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="target" data-scope-preset-value="<story>//正文">&lt;story&gt; 正文</button>
+                                            </div>
                                             <div id="blai-target-scope-tags-list" class="blai-clean-flat-list"></div>
                                         </div>
 
@@ -284,6 +367,12 @@
                                                 </button>
                                                 <input id="blai-scope-quick-input" type="text" value="" placeholder="输入保护标签，例如 status 或 <status>//状态栏" aria-label="输入要添加的保护子标签">
                                             </div>
+                                            <div class="blai-scope-quick-presets" aria-label="常用保护子标签">
+                                                <span class="blai-scope-quick-label">一键保护：</span>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="protect-tag" data-scope-preset-value="<status>//状态栏">&lt;status&gt; 状态栏</button>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="protect-tag" data-scope-preset-value="<summary>//摘要">&lt;summary&gt; 摘要</button>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="protect-tag" data-scope-preset-value="<options>//选项">&lt;options&gt; 选项</button>
+                                            </div>
 
                                             <div id="blai-scope-tags-list" class="blai-clean-group-list"></div>
                                         </div>
@@ -292,16 +381,23 @@
                                             <div class="blai-clean-list-toolbar blai-clean-stage-toolbar">
                                                 <div class="blai-clean-list-label">
                                                     <span class="blai-clean-stage-step">二级</span>
-                                                    <strong>内部美化正则剥离</strong>
+                                                    <strong>内部美化与特殊块正则屏蔽</strong>
                                                     <span id="blai-exclude-pattern-count" class="blai-clean-count-badge">0</span>
                                                 </div>
                                             </div>
-                                            <p class="blai-clean-stage-desc">用正则匹配目标正文里的自定义美化块或特殊装饰符号，保护其原文不被改写。</p>
+                                            <p class="blai-clean-stage-desc">屏蔽正文里的生图提示词、注释、状态框等非正文片段，使其完全不参与任何词条替换与标点转换。</p>
                                             <div class="blai-clean-add-field">
                                                 <button id="blai-exclude-pattern-add" type="button" aria-label="添加美化剥离正则">
                                                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                                                 </button>
-                                                <input id="blai-exclude-pattern-quick-input" type="text" value="" placeholder="输入正则，例如 ⟦[\s\S]*?⟧//状态栏" aria-label="输入要添加的美化剥离正则">
+                                                <input id="blai-exclude-pattern-quick-input" type="text" value="" placeholder="输入正则，例如 image###[\s\S]*?###//生图块" aria-label="输入要添加的美化剥离正则">
+                                            </div>
+                                            <div class="blai-scope-quick-presets" aria-label="常用屏蔽块模板">
+                                                <span class="blai-scope-quick-label">一键屏蔽：</span>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="exclude-pattern" data-scope-preset-value="image###[\s\S]*?###//生图块">image###…### 生图块</button>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="exclude-pattern" data-scope-preset-value="<!--[\s\S]*?-->//HTML注释">&lt;!-- … --&gt; 注释</button>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="exclude-pattern" data-scope-preset-value="⟦[\s\S]*?⟧//状态栏">⟦…⟧ 状态栏</button>
+                                                <button type="button" class="blai-scope-quick-preset" data-scope-preset-kind="exclude-pattern" data-scope-preset-value="```[\s\S]*?```//代码块">``` 代码块</button>
                                             </div>
                                             <div id="blai-exclude-pattern-error" class="blai-field-error blai-clean-inline-error" aria-live="polite"></div>
                                             <div id="blai-exclude-patterns-list" class="blai-clean-flat-list"></div>
@@ -373,6 +469,16 @@
                                                 <button id="blai-punctuation-gov-toggle" type="button" class="blai-clean-switch" aria-pressed="true" aria-label="标点防泛滥治理">
                                                     <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
                                                     <span class="blai-switch-state">开启</span>
+                                                </button>
+                                            </div>
+                                            <div class="blai-clean-setting-row">
+                                                <div>
+                                                    <strong>Claude 正文英文标点转中文（无感）</strong>
+                                                    <p>自动将中文写作段落内的英文逗号、双引号、感叹号、问号等转为中文全角标点，跳过标签/代码/生图块，且不在透视窗产生差异污染。</p>
+                                                </div>
+                                                <button id="blai-cjk-punct-norm-toggle" type="button" class="blai-clean-switch" aria-pressed="false" aria-label="Claude 正文英文标点转中文">
+                                                    <span class="blai-clean-switch-track" aria-hidden="true"><span></span></span>
+                                                    <span class="blai-switch-state">关闭</span>
                                                 </button>
                                             </div>
                                             <div class="blai-clean-setting-row">
@@ -621,7 +727,7 @@
                 </div>
             </div>
             <nav class="bottom-nav">
-                <button type="button" class="nav-item active" data-page-target="overview"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/></svg><span>首页</span></button><button type="button" class="nav-item" data-page-target="ai"><svg viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M5 8h14"/></svg><span>AI</span></button><button type="button" class="nav-item" data-page-target="clean"><svg viewBox="0 0 24 24"><path d="M4 14c4-9 12-9 16 0"/><path d="M8 14c2 4 6 4 8 0"/><path d="M12 4v3M5 7l2 2M19 7l-2 2"/></svg><span>净化</span></button><button type="button" class="nav-item" data-page-target="tools"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4z"/></svg><span>工具</span></button>
+                <button type="button" class="nav-item active" data-page-target="overview"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/></svg><span>治理</span></button><button type="button" class="nav-item" data-page-target="ai"><svg viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M5 8h14"/></svg><span>副 API</span></button><button type="button" class="nav-item" data-page-target="clean"><svg viewBox="0 0 24 24"><path d="M4 14c4-9 12-9 16 0"/><path d="M8 14c2 4 6 4 8 0"/><path d="M12 4v3M5 7l2 2M19 7l-2 2"/></svg><span>范围</span></button><button type="button" class="nav-item" data-page-target="tools"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4z"/></svg><span>工具</span></button>
             </nav>
             <div class="blai-hidden-real-controls">
                 <button id="blai-preset-rename" type="button">重命名</button>

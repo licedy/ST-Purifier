@@ -18,6 +18,7 @@ import { queueIncrementalChatSave } from './persistence.js';
 import { markLatestMessageShujukuRewritePending } from '../shujuku/realtime.js';
 import { recordAiRewriteDebug } from '../aiRewrite/debug.js';
 import { refreshMessageDisplay } from './display.js';
+import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
 
 /**
  * 从事件负载中解析消息索引。
@@ -104,7 +105,13 @@ export function cleanseMessageDataAtIndex(index, options = {}) {
     let changedSwipeCount = 0;
     let activeTextChanged = false;
 
+    const { extension_settings } = getAppContext();
+    const settings = extension_settings?.[extensionName] || {};
+    const needsFinalPunctuationPass = settings.punctuationGovernanceEnabled === true
+        || settings.cjkPunctuationNormalizeEnabled === true;
+
     const streamingFrame = options.explicitRecleanse !== true
+        && !needsFinalPunctuationPass
         && options.streamingFrame?.originalText === sourceMes
         ? options.streamingFrame
         : null;
@@ -132,7 +139,10 @@ export function cleanseMessageDataAtIndex(index, options = {}) {
         }
     }
 
-    const { metadataChanged } = syncMessageDiffMetadata(msg, sourceMes, msg.mes);
+    const diffBaselineMes = settings.cjkPunctuationNormalizeEnabled === true
+        ? normalizeScopedCjkPunctuation(sourceMes, settings).text
+        : sourceMes;
+    const { metadataChanged } = syncMessageDiffMetadata(msg, diffBaselineMes, msg.mes);
     maintainDiffRetention();
     if (metadataChanged) changed = true;
     refreshDiffViewer(index);

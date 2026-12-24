@@ -4,7 +4,7 @@
     "js": "index.js",
     "css": "style.css",
     "author": "Personal Fork (Based on Veridis)",
-    "version": "4.4.0",
-    "description": "面向 SillyTavern / TauriTavern 的统一文本治理与净化工坊：融合屏蔽词净化改写与去 AI 味滤味引擎。",
-    "update_note": "完成净化工坊四步完整融合（v4.4.0）：新增两级作用域标点防泛滥治理（自动跳过对白与受保护标签）、跨楼层复读雷达与 Prompt 通道旧层复读隐身、副 API 改写防扩写/防删句/防复油二次校验、楼层尾轻量折叠诊断角标与分支安全单处忽略锁定；净化页新增高阶治理开关组并清理临时参考附件。"
+    "version": "1.0.0",
+    "description": "面向 SillyTavern / TauriTavern 的统一文本治理与净化工坊（ST-Purifier）：融合屏蔽词净化改写与去 AI 味滤味引擎。",
+    "update_note": "净化工坊（ST-Purifier）v1.0.0 全新重构首发：采用现代化一体治理工作台（治理 / 副 API / 范围 / 工具），内置 18 组《滤味工坊·全量完整版》独立方案与一键切换/并入，支持两级嵌套正文作用域一键屏蔽模板、Claude 正文英文标点无感转中文（不污染透视差异与角标）、标点防泛滥、跨楼层复读雷达、副 API 防复油二次把关及楼层尾轻量诊断角标。"
 }

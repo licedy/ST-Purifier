@@ -58,6 +58,7 @@ export function snapshotAiRewriteTaskSettings(settings, aiSettings) {
         zhVariantCompatOptions: getZhVariantCompatOptions(settings),
         aiRewriteGuardEnabled: settings?.aiRewriteGuardEnabled !== false,
         punctuationGovernanceEnabled: settings?.punctuationGovernanceEnabled === true,
+        cjkPunctuationNormalizeEnabled: settings?.cjkPunctuationNormalizeEnabled === true,
         ...(settings?.punctuationGovernance ? { punctuationGovernance: { ...settings.punctuationGovernance } } : {}),
     };
     const programProcessors = compileProcessors(settings?.rules || [], {

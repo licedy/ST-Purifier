@@ -115,18 +115,18 @@ function requiredTarget(step) {
 }
 
 const mainSteps = [
-    { title: '净化工坊的四个区域', badge: '基础', body: '首页用于管理规则集和规则；AI 页面配置模型改写；净化页面包含两级嵌套标签作用范围和深度净化；工具页面包含按需使用的本地诊断与附加功能。', target: activeNavigationTarget },
-    { page: 'overview', title: '当前规则集', badge: '基础', body: '这里显示当前查看和使用的净化规则集。\n\n规则集中的规则可以在下方添加、编辑、启用或停用。', target: currentRulesetTourTarget },
-    { page: 'overview', title: '导入预设', badge: '基础', body: '可直接导入净化与 AI 改写预设，下载后在这里导入即可。', target: '[data-blai-click-proxy="#blai-preset-import"]' },
-    { page: 'overview', title: '编辑规则', badge: '基础', body: '「添加」用于建立新的规则组，现有规则显示在下方。\n\n顶部保存按钮保存当前规则集；搜索、批量编辑和反序排序用于规则管理。', target: ruleToolsTourTarget },
-    { page: 'ai', title: 'AI 改写', badge: '按需', body: 'AI 页面包含 API、API Key、模型和「启用改写」设置。\n\n启用 AI 改写的规则会使用这里配置的连接和模型。', target: '#blai-ai-connection-title' },
-    { page: 'ai', title: '其他生成参数', badge: '高级', body: '这里包含 Top P、Top K、Max Tokens、惩罚参数、重试、超时、单次条目和 Context 等生成与请求参数。\n\n它们分别控制采样范围、输出长度、请求行为和单次处理规模。', target: aiAdvancedGenerationTourTarget },
-    { page: 'clean', title: '两级嵌套作用范围', badge: '核心', body: '支持两级嵌套正文精确切片，程序净化、流式过滤、AI 改写与深度净化共用同一作用域引擎。\n\n第一步「目标正文标签（白名单）」用于指定只处理哪些外层标签（如 <context>），未启用时默认处理整条消息。\n\n第二步「正文内部剥离保护（黑名单）」在目标正文内部同时跳过保护子标签（支持带属性与嵌套 HTML/XML）以及自定义美化块正则。', target: '#blai-clean-scope-title' },
-    { page: 'clean', title: '深度净化', badge: '高级', body: '深度净化批量处理已有的角色、聊天分支、User 设定、世界书和相关数据。\n\n第一次打开深度净化时会显示独立导览。', target: deepCleanLaunchTourTarget },
-    { page: 'tools', title: '工具页', badge: '高级 / 按需', body: '这里包含预设绑定解析、本地诊断中心、输入框 AI 改写快捷键、净化结果楼层数、Shujuku 数据库自动净化和简繁转换 (OpenCC) 等附加功能。', target: toolsPageTourTarget },
-    { page: 'tools', title: '净化结果楼层数', badge: '按需', body: '这里设置可以查看多少个最近楼层的插件净化结果。\n\n例如设置为 5 条时，净化工坊会保留最近 5 个可追踪楼层的净化结果供查看和审查。\n\n这个设置只控制净化结果的保留 / 查看范围，不会改变净化规则本身。', target: 'label[for="blai-diff-limit-input"]' },
-    { page: 'tools', title: '本地诊断中心', badge: '排查问题', body: '排查改写与净化问题时，可在本地诊断中心查看运行日志、AI 上下文（本次实际发送给 AI 的内容与返回结果）以及 Deep Clean 安全执行诊断；所有数据仅在本地显示与复制。', target: '.blai-tools-feedback-section' },
-    { title: '净化工坊界面导览完成', body: '首页用于管理规则集和规则；\nAI 页面配置 AI 改写；\n净化页面包含两级嵌套作用范围和深度净化；\n工具页面包含附加设置、净化结果、本地诊断中心以及第三方集成。', centered: true, finish: '完成导览' },
+    { title: '净化工坊的四个工作区', badge: '基础', body: '「治理」工作台集中管理六大核心滤味引擎、方案库与多策略规则；「副 API」配置副模型局部润色；「范围」配置两级正文标签切片、生图块/注释屏蔽与深度净化；「工具」包含角色绑定、前文透视与本地诊断。', target: activeNavigationTarget },
+    { page: 'overview', title: '当前治理方案与滤味全量包', badge: '基础', body: '这里切换当前生效的治理方案，并可随时一键切换或恢复完整的 18 组《滤味工坊·全量完整版》独立方案。', target: currentRulesetTourTarget },
+    { page: 'overview', title: '导入与导出方案', badge: '基础', body: '支持直接导入或导出完整治理方案与副 API 生成限制配置。', target: '[data-blai-click-proxy="#blai-preset-import"]' },
+    { page: 'overview', title: '规则工作台', badge: '核心', body: '支持按关键词即时筛选、按策略（删词净化 / 词池轮换 / 密度闸门 / 仅不喂AI / 雷达监测 / 副API润色）分类查看。\n\n点击任意规则行即可一键直接编辑并自动保存，无需层层跳转弹窗。', target: ruleToolsTourTarget },
+    { page: 'ai', title: '副 API 局部润色', badge: '按需', body: '配置兼容 OpenAI 格式的副模型接口、API Key 与模型。\n\n标记为「副 API 改写」的规则组会调用此处配置的副模型对命中片段做局部润色，并经二次防复油校验后写回。', target: '#blai-ai-connection-title' },
+    { page: 'ai', title: '采样与请求参数', badge: '高级', body: '调节温度、Top P、Top K、Max Tokens、重试、超时与单次上下文上限等参数。', target: aiAdvancedGenerationTourTarget },
+    { page: 'clean', title: '两级嵌套范围与一键屏蔽', badge: '核心', body: '一级「目标正文标签（白名单）」指定只净化哪些正文容器（如 <context>）；二级「内部保护与屏蔽」在正文内一键剥离状态栏标签、image###…### 生图块、HTML 注释与代码块，彻底杜绝误伤非正文指令。', target: '#blai-clean-scope-title' },
+    { page: 'clean', title: '深度净化', badge: '高级', body: '深度净化支持对已有角色卡、聊天分支、User 设定、世界书等存量数据做批量扫描、审查与写回。', target: deepCleanLaunchTourTarget },
+    { page: 'tools', title: '绑定与工具', badge: '高级 / 按需', body: '包含角色/补全预设自动绑定、前文透视楼层数、输入框 AI 改写快捷键、Shujuku 联动与简繁转换 (OpenCC)。', target: toolsPageTourTarget },
+    { page: 'tools', title: '净化结果楼层数', badge: '按需', body: '控制保留最近多少个楼层的正文改写差异供「前文透视」审阅（Claude 英文标点转中文等纯格式修正不会产生透视差异噪音）。', target: 'label[for="blai-diff-limit-input"]' },
+    { page: 'tools', title: '本地诊断中心', badge: '排查问题', body: '需要排查规则或副 API 请求时，可在本地查看运行日志与实际上下文载荷，所有数据仅在本地显示。', target: '.blai-tools-feedback-section' },
+    { title: '净化工坊导览完成', body: '治理页统一掌控核心滤味引擎与全部规则；\n副 API 页配置副模型局部润色；\n范围页一键屏蔽生图块、注释与状态栏；\n工具页管理预设绑定与前文透视。', centered: true, finish: '完成导览' },
 ];
 
 const deepCleanSteps = [

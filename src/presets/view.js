@@ -189,10 +189,12 @@ export function updateToolbarUI() {
     }
     selects.val(settings.activePreset || '');
     const rules = Array.isArray(settings.rules) ? settings.rules : [];
+    const totalSubRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules) ? rule.subRules.length : 0), 0);
     const aiRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules)
         ? rule.subRules.filter((sub) => sub?.rewriteMode === 'ai').length
         : 0), 0);
     $('#blai-rule-group-count').text(String(rules.length));
+    $('#blai-subrule-total-count').text(String(totalSubRuleCount));
     $('#blai-ai-rule-count').text(String(aiRuleCount));
     refreshCharacterBindingUI();
 }

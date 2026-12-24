@@ -24,8 +24,13 @@ export function isLegacyPurifierDetected() {
         || document.getElementById('bl-extension-settings-entry')
         || document.getElementById('bl-wand-btn-panel')
     );
-    const hasLegacyScript = Array.from(document.scripts || [])
-        .some((script) => /\/Veridis-Keyword-filtering-main\//i.test(String(script.src || '')));
+    const currentIsStPurifier = /\/ST-Purifier\//i.test(String(import.meta.url || ''));
+    const hasLegacyScript = Array.from(document.scripts || []).some((script) => {
+        const src = String(script.src || '');
+        if (/\/Veridis-Keyword-filtering-main\//i.test(src)) return true;
+        if (currentIsStPurifier && /\/(?:Veridis-Rewrite|ST-Filter)\/index\.js\b/i.test(src)) return true;
+        return false;
+    });
     return hasLegacyDom || hasLegacyScript;
 }
 
@@ -39,24 +44,24 @@ export function updateLegacyPurifierWarning() {
 
 const responsivePageMetadata = {
     overview: {
-        title: '首页',
-        description: '管理规则集、查看统计并编辑规则。',
+        title: '治理工作台',
+        description: '管理核心滤味引擎、方案库与多策略文本治理规则。',
     },
     ai: {
-        title: 'AI',
-        description: '配置 AI 改写引擎、连接参数和全局提示词。',
+        title: '副 API 润色',
+        description: '配置副模型连接参数、采样限制与局部润色全局提示词。',
     },
     clean: {
-        title: '净化',
-        description: '配置两级嵌套作用范围（目标正文标签与内部保护剥离）及深度净化。',
+        title: '范围与屏蔽',
+        description: '配置两级嵌套正文范围、生图块与美化块屏蔽及深度净化。',
     },
     bind: {
         title: '绑定',
         description: '',
     },
     tools: {
-        title: '工具',
-        description: '管理预设绑定、简繁转换、本地诊断及其他扩展功能。',
+        title: '绑定与工具',
+        description: '管理预设自动绑定、前文透视、简繁兼容与本地诊断中心。',
     },
 };
 

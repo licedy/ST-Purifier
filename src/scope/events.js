@@ -308,6 +308,28 @@ export function bindScopeEvents() {
         openScopeTagsModal();
     });
 
+    $(document).off('click', '.blai-scope-quick-preset').on('click', '.blai-scope-quick-preset', function(e) {
+        e.preventDefault();
+        const kind = String($(this).attr('data-scope-preset-kind') || '');
+        const presetValue = String($(this).attr('data-scope-preset-value') || '').trim();
+        if (!presetValue) return;
+        if (kind === 'target') {
+            $('#blai-target-scope-quick-input').val(presetValue);
+            saveQuickTargetScopeTag();
+            return;
+        }
+        if (kind === 'protect-tag') {
+            $('#blai-scope-quick-input').val(presetValue);
+            saveQuickScopeTag();
+            return;
+        }
+        if (kind === 'exclude-pattern') {
+            clearExcludePatternValidationState();
+            $('#blai-exclude-pattern-quick-input').val(presetValue);
+            saveQuickExcludePattern();
+        }
+    });
+
     // Level 1: Target body tags
     $(document).off('click', '#blai-target-scope-tag-add').on('click', '#blai-target-scope-tag-add', (e) => {
         e.preventDefault();

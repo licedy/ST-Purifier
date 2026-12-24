@@ -11,6 +11,10 @@ export const programRuntimeState = {
 // Owns the transient Rules UI/editor session independently of the Program cache.
 export const rulesUiState = {
     rulesUiDirty: true,
+    inlineFilterKeyword: '',
+    inlineFilterCategory: 'all',
+    expandedGroupIndexes: [],
+    allGroupsExpanded: false,
     ruleSearchKeyword: '',
     ruleSearchDraftKeyword: '',
     ruleSearchHasSearched: false,

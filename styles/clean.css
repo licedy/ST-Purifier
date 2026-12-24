@@ -2637,3 +2637,47 @@
 @media (max-width: 700px) {#blai-purifier-popup .blai-clean-secondary-column {
     gap: 28px;
 }}
+
+#blai-purifier-popup .blai-scope-quick-presets {
+    min-width: 0;
+    max-width: 100%;
+    margin-top: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#blai-purifier-popup .blai-scope-quick-label {
+    color: var(--text-secondary);
+    font-size: calc(11px * var(--blai-ui-font-scale, 1));
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#blai-purifier-popup .blai-scope-quick-preset {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--border-color);
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1));
+    font-weight: 620;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-sizing: border-box;
+    cursor: pointer;
+    transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+#blai-purifier-popup .blai-scope-quick-preset:hover {
+    border-color: color-mix(in srgb, var(--accent-color) 46%, var(--border-color));
+    background: color-mix(in srgb, var(--accent-color) 8%, var(--bg-surface));
+    color: var(--accent-color);
+}
+

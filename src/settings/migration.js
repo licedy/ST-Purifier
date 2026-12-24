@@ -13,6 +13,7 @@ import { normalizeRuleActivationSafety } from '../rules/model.js';
 import { mergeScopeTagsWithBuiltins, migrateLegacyCleanseInsideScopeSettings, normalizeOptionalXmlTagNameInput, normalizeScopeExcludePatternList, normalizeScopeTagBuiltinDismissedList, normalizeScopeTagCollapsedGroupList, normalizeScopeTagGroupList, normalizeTargetScopeTagList } from '../scope/model.js';
 export { migrateLegacyCleanseInsideScopeSettings };
 import { normalizeZhVariantSettings, restoreZhDictionaryPackageFromCache } from '../zh/dictionary.js';
+import { buildFlavorWorkshopRulePack, FLAVOR_FULL_PRESET_NAME } from '../governance/flavorPresets.js';
 
 const { extension_settings } = extensionsModule;
 
@@ -204,12 +205,14 @@ export function ensureSettingsShape() {
     settings.promptChannelEnabled = settings.promptChannelEnabled !== false;
     if (settings.punctuationGovernanceEnabled === undefined) settings.punctuationGovernanceEnabled = true;
     settings.punctuationGovernanceEnabled = settings.punctuationGovernanceEnabled !== false;
+    settings.cjkPunctuationNormalizeEnabled = settings.cjkPunctuationNormalizeEnabled === true;
     if (settings.crossFloorRadarEnabled === undefined) settings.crossFloorRadarEnabled = true;
     settings.crossFloorRadarEnabled = settings.crossFloorRadarEnabled !== false;
     if (settings.aiRewriteGuardEnabled === undefined) settings.aiRewriteGuardEnabled = true;
     settings.aiRewriteGuardEnabled = settings.aiRewriteGuardEnabled !== false;
     if (settings.showFloorBadge === undefined) settings.showFloorBadge = true;
     settings.showFloorBadge = settings.showFloorBadge !== false;
+    settings.flavorFullPresetSeeded = settings.flavorFullPresetSeeded === true;
     settings.showComposerAiRewriteButton = settings.showComposerAiRewriteButton === true;
     settings.shujukuAutoProgramRewriteEnabled = normalizeShujukuAutoProgramRewriteEnabled(settings.shujukuAutoProgramRewriteEnabled);
     normalizeZhVariantSettings(settings);
@@ -313,6 +316,25 @@ export function migrateOldData() {
                 settings.presets["默认存档"] = buildPresetEntry(settings.rules, getCurrentPresetAiRewriteSettings(settings.aiRewrite));
                 settings.activePreset = "默认存档";
             }
+        }
+
+        if (settings.flavorFullPresetSeeded !== true) {
+            const hadAnyRules = Array.isArray(settings.rules) && settings.rules.length > 0;
+            const hadAnyPresets = Object.keys(settings.presets || {}).length > 0;
+            if (!Object.prototype.hasOwnProperty.call(settings.presets, FLAVOR_FULL_PRESET_NAME)) {
+                const fullFlavorRules = buildFlavorWorkshopRulePack();
+                normalizeRulesListShape(fullFlavorRules);
+                settings.presets[FLAVOR_FULL_PRESET_NAME] = buildPresetEntry(
+                    fullFlavorRules,
+                    getCurrentPresetAiRewriteSettings(settings.aiRewrite),
+                );
+            }
+            if (!hadAnyRules && !hadAnyPresets && !settings.activePreset) {
+                settings.rules = clonePlain(getPresetRules(settings.presets[FLAVOR_FULL_PRESET_NAME]));
+                settings.activePreset = FLAVOR_FULL_PRESET_NAME;
+                markRulesDataDirty();
+            }
+            settings.flavorFullPresetSeeded = true;
         }
         saveSettingsDebounced();
     }

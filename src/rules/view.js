@@ -412,6 +412,132 @@ export function getSingleRuleReplacementValues(mode) {
     return parseInputToWords(rawValue, mode === 'text' ? 'text' : 'regex', { isTarget: false });
 }
 
+function getWorkbenchSubruleMetaParts(sub = {}) {
+    const mode = sub.mode || 'text';
+    const gov = normalizeSubRuleGovernance(sub);
+    const parts = [getRulePreviewTagText(mode)];
+    if (getRewriteMode(sub) === 'ai') parts.push('副API润色');
+    if (gov.channel === 'prompt') parts.push('仅不喂AI');
+    else if (gov.channel === 'display') parts.push('仅正文');
+    else if (gov.channel === 'monitor') parts.push('雷达监测');
+    if (gov.densityGate.enabled) parts.push(`满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst}`);
+    else if (gov.pickStrategy === 'hash' && Array.isArray(sub.replacements) && sub.replacements.length > 1) parts.push('词池轮换');
+    if (gov.skipDialogue) parts.push('跳对白');
+    if (gov.clauseSurgery && (!Array.isArray(sub.replacements) || sub.replacements.length === 0 || sub.replacements.some((item) => !String(item ?? '').trim()))) {
+        parts.push('缝合标点');
+    }
+    if (gov.protectWords.length > 0) parts.push(`保护×${gov.protectWords.length}`);
+    return parts;
+}
+
+function formatWorkbenchOutcomeText(sub = {}) {
+    const mode = sub.mode || 'text';
+    const gov = normalizeSubRuleGovernance(sub);
+    if (gov.channel === 'monitor') return '仅雷达角标提示（不自动改写）';
+    if (getRewriteMode(sub) === 'ai') return '副 API 局部润色';
+    const replacements = Array.isArray(sub.replacements) ? sub.replacements : [];
+    const nonEmpty = replacements.map((item) => String(item ?? '').replace(/\r/g, '').trim()).filter(Boolean);
+    if (replacements.length === 0 || nonEmpty.length === 0) {
+        if (gov.channel === 'prompt') return '仅不喂 AI · 静默剥离';
+        return gov.clauseSurgery ? '直接删除 · 自动缝合标点' : '直接删除';
+    }
+    if (replacements.length === 1) {
+        const single = String(replacements[0] ?? '').replace(/\r/g, '').trim();
+        if (mode === 'regex' && single === '$1') return '→ 保留核心主干 ($1)';
+        if (mode === 'regex' && /^\$1[，。！？]?\$2$/.test(single)) return `→ 结构重组 (${safeHtml(single)})`;
+        return `→ ${safeHtml(single.replace(/\n/g, ' ↵ '))}`;
+    }
+    const sample = nonEmpty.slice(0, 3).map((item) => safeHtml(item.replace(/\n/g, ' ↵ '))).join(' / ');
+    const hasEmptyOption = nonEmpty.length < replacements.length;
+    const suffix = nonEmpty.length > 3 ? ` 等 ${replacements.length} 项` : (hasEmptyOption ? ` 等 ${replacements.length} 项(含删)` : '');
+    const verb = gov.densityGate.enabled
+        ? `满${gov.densityGate.minFloorHits}留${gov.densityGate.keepFirst} → `
+        : (gov.pickStrategy === 'hash' ? '轮换 → ' : '候选 → ');
+    return `${verb}${sample}${suffix}`;
+}
+
+function matchesWorkbenchCategory(sub = {}, category = 'all') {
+    if (!category || category === 'all') return true;
+    const gov = normalizeSubRuleGovernance(sub);
+    const isAi = getRewriteMode(sub) === 'ai';
+    const repCount = Array.isArray(sub.replacements) ? sub.replacements.length : 0;
+    switch (category) {
+        case 'ai':
+            return isAi;
+        case 'monitor':
+            return gov.channel === 'monitor';
+        case 'prompt':
+            return gov.channel === 'prompt';
+        case 'density':
+            return gov.densityGate.enabled === true;
+        case 'hash':
+            return !isAi && gov.channel !== 'monitor' && !gov.densityGate.enabled && (gov.pickStrategy === 'hash' || repCount > 1);
+        case 'clean':
+            return !isAi && gov.channel !== 'monitor' && gov.channel !== 'prompt' && !gov.densityGate.enabled && repCount <= 1;
+        default:
+            return true;
+    }
+}
+
+function summarizeGroupWorkbenchMeta(subRules = []) {
+    if (!Array.isArray(subRules) || subRules.length === 0) return '0 条';
+    const parts = [`${subRules.length} 条`];
+    let hasMonitor = false;
+    let hasPromptOnly = false;
+    let hasAi = false;
+    let hasDensity = false;
+    let hasHash = false;
+    let skipDialogueCount = 0;
+    subRules.forEach((sub) => {
+        const gov = normalizeSubRuleGovernance(sub);
+        if (gov.channel === 'monitor') hasMonitor = true;
+        if (gov.channel === 'prompt') hasPromptOnly = true;
+        if (getRewriteMode(sub) === 'ai') hasAi = true;
+        if (gov.densityGate.enabled) hasDensity = true;
+        if (gov.pickStrategy === 'hash' && Array.isArray(sub.replacements) && sub.replacements.length > 1) hasHash = true;
+        if (gov.skipDialogue) skipDialogueCount += 1;
+    });
+    if (hasMonitor && subRules.every((sub) => normalizeSubRuleGovernance(sub).channel === 'monitor')) parts.push('雷达监测');
+    else if (hasPromptOnly && subRules.every((sub) => normalizeSubRuleGovernance(sub).channel === 'prompt')) parts.push('仅不喂AI');
+    else {
+        if (hasDensity) parts.push('密度闸门');
+        if (hasHash) parts.push('词池轮换');
+        if (hasAi) parts.push('含副API');
+        if (hasPromptOnly) parts.push('含防传染');
+        if (hasMonitor) parts.push('含雷达');
+    }
+    if (skipDialogueCount === subRules.length) parts.push('跳对白');
+    return parts.slice(0, 3).join(' · ');
+}
+
+export function syncWorkbenchFilterControlsUi(summaryText = '') {
+    const keyword = String(rulesUiState.inlineFilterKeyword || '');
+    const category = String(rulesUiState.inlineFilterCategory || 'all');
+    const $input = $('#blai-inline-rule-search');
+    if ($input.length && !$input.is(':focus') && String($input.val() || '') !== keyword) {
+        $input.val(keyword);
+    }
+    $('#blai-inline-rule-search-clear').prop('hidden', keyword.length === 0);
+    $('#blai-purifier-popup .blai-wb-filter-tab').each(function() {
+        const tabKey = String($(this).attr('data-rule-filter') || 'all');
+        $(this).toggleClass('is-active', tabKey === category).attr('aria-selected', String(tabKey === category));
+    });
+    const allExpanded = rulesUiState.allGroupsExpanded === true;
+    const $expandBtn = $('#blai-expand-all-groups-btn');
+    if ($expandBtn.length) {
+        $expandBtn
+            .toggleClass('blai-active', allExpanded)
+            .attr('aria-pressed', String(allExpanded));
+        $expandBtn.find('i')
+            .toggleClass('fa-angles-up', allExpanded)
+            .toggleClass('fa-angles-down', !allExpanded);
+        $expandBtn.find('span').text(allExpanded ? '收起全部' : '展开全部');
+    }
+    if (summaryText) {
+        $('#blai-wb-filter-summary').text(summaryText);
+    }
+}
+
 export function renderTags() {
     const container = $('#blai-home-rule-grid');
     if (!container.length) return;
@@ -419,50 +545,79 @@ export function renderTags() {
 
     const { extension_settings } = getAppContext();
     const rules = extension_settings[extensionName]?.rules || [];
-    const html = rules.map((r, i) => {
-        const name = safeHtml(r.name) || `未命名合集 ${i + 1}`;
-        const subRules = r.subRules || [];
-        const maxPreview = 3;
+    const filterKeyword = String(rulesUiState.inlineFilterKeyword || '').trim().toLowerCase();
+    const filterCategory = String(rulesUiState.inlineFilterCategory || 'all');
+    const isFiltering = filterKeyword.length > 0 || filterCategory !== 'all';
+    const expandedSet = new Set(Array.isArray(rulesUiState.expandedGroupIndexes) ? rulesUiState.expandedGroupIndexes : []);
 
-        const subRulesHtml = subRules.slice(0, maxPreview).map((sub) => {
+    let visibleGroupsCount = 0;
+    let visibleSubRulesCount = 0;
+
+    const html = rules.map((r, i) => {
+        const rawName = String(r.name || '').trim();
+        const name = safeHtml(rawName) || `未命名规则组 ${i + 1}`;
+        const subRules = Array.isArray(r.subRules) ? r.subRules : [];
+        const groupNameMatches = filterKeyword.length > 0 && rawName.toLowerCase().includes(filterKeyword);
+
+        const indexedSubRules = subRules.map((sub, subIdx) => ({ sub, subIdx })).filter(({ sub }) => {
+            if (!matchesWorkbenchCategory(sub, filterCategory)) return false;
+            if (!filterKeyword) return true;
+            if (groupNameMatches) return true;
+            const remarkText = String(sub?.remark || '').toLowerCase();
+            return remarkText.includes(filterKeyword) || buildRuleSearchHaystack(sub).includes(filterKeyword);
+        });
+
+        if (isFiltering && indexedSubRules.length === 0) {
+            return '';
+        }
+
+        visibleGroupsCount += 1;
+        visibleSubRulesCount += indexedSubRules.length;
+
+        const maxPreview = 4;
+        const isGroupExpanded = isFiltering || rulesUiState.allGroupsExpanded === true || expandedSet.has(i);
+        const shownEntries = isGroupExpanded ? indexedSubRules : indexedSubRules.slice(0, maxPreview);
+        const hiddenCount = Math.max(0, indexedSubRules.length - shownEntries.length);
+
+        const subRulesHtml = shownEntries.map(({ sub, subIdx }) => {
             const mode = sub.mode || 'text';
-            const tagText = getRulePreviewTagText(mode);
-            const tPreview = getRuleSourcePreviewText(sub);
-            const gov = normalizeSubRuleGovernance(sub);
-            const rPreview = gov.channel === 'monitor'
-                ? '仅雷达监测（不自动改写）'
-                : (getRewriteMode(sub) === 'ai'
-                    ? 'AI 运行时生成'
-                    : formatReplacementPreview(sub.replacements || [], mode));
+            const remark = String(sub.remark || '').trim();
+            const sourcePreview = getRuleSourcePreviewText(sub);
+            const primaryTitle = remark ? safeHtml(remark) : sourcePreview;
+            const metaLine = getWorkbenchSubruleMetaParts(sub).join(' · ');
+            const outcomeText = formatWorkbenchOutcomeText(sub);
             const subEnabled = sub.enabled !== false;
-            const rewriteBadge = getRewriteMode(sub) === 'ai'
-                ? '<span class="blai-home-rule-badge">AI 改写</span>'
-                : '';
-            const govBadges = buildGovernanceBadgesHtml(sub, 'blai-home-rule-badge', 3);
+            const subCheckedAttr = subEnabled ? 'checked' : '';
+            const isCodeLike = mode === 'regex' || mode === 'simple';
+
             return `
-                <div class="blai-home-rule-item ${subEnabled ? '' : 'blai-is-disabled'}">
-                    <div class="blai-home-rule-source">
-                        <div class="blai-home-rule-labels">
-                            <span class="blai-home-rule-badge">${tagText}</span>
-                            ${rewriteBadge}
-                            ${govBadges}
-                        </div>
-                        <span class="blai-home-source-text">${tPreview}</span>
-                    </div>
-                    <i class="fas fa-arrow-right blai-home-rule-arrow" aria-hidden="true"></i>
-                    <div class="blai-home-rule-target">
-                        <span class="blai-home-preview-label">改写预览</span>
-                        <span class="blai-home-target-text">${rPreview}</span>
-                    </div>
+                <div class="blai-wb-row ${subEnabled ? '' : 'blai-is-disabled'}">
+                    <label class="blai-wb-row-check" title="${subEnabled ? '点击停用此条目' : '点击启用此条目'}">
+                        <input type="checkbox" class="blai-wb-subrule-toggle" data-rule-index="${i}" data-subrule-index="${subIdx}" ${subCheckedAttr}>
+                        <span class="blai-wb-row-indicator" aria-hidden="true"></span>
+                        <span class="blai-visually-hidden">启停条目 ${primaryTitle}</span>
+                    </label>
+                    <button type="button" class="blai-wb-row-main" data-rule-index="${i}" data-subrule-index="${subIdx}" title="点击直接编辑此规则条目">
+                        <span class="blai-wb-row-head">
+                            <span class="blai-wb-row-title">${primaryTitle}</span>
+                            <span class="blai-wb-row-meta">${metaLine}</span>
+                        </span>
+                        <span class="blai-wb-row-flow">
+                            <span class="blai-wb-expr-src ${isCodeLike ? 'is-mono' : ''}">${sourcePreview}</span>
+                            <span class="blai-wb-expr-dst">${outcomeText}</span>
+                        </span>
+                    </button>
                 </div>`;
         }).join('');
 
-        const moreHtml = subRules.length > maxPreview
-            ? `<div class="blai-home-more-text">... 以及其他 ${subRules.length - maxPreview} 组映射</div>`
-            : '';
-        const bodyHtml = subRules.length > 0
+        const moreHtml = hiddenCount > 0
+            ? `<button type="button" class="blai-wb-more-btn blai-card-expand-btn" data-index="${i}">展开其余 ${hiddenCount} 条规则</button>`
+            : (indexedSubRules.length > maxPreview && !isFiltering && !rulesUiState.allGroupsExpanded
+                ? `<button type="button" class="blai-wb-more-btn blai-card-expand-btn" data-index="${i}">收起规则列表</button>`
+                : '');
+        const bodyHtml = indexedSubRules.length > 0
             ? `<div class="blai-home-card-body">${subRulesHtml}${moreHtml}</div>`
-            : '<div class="blai-home-card-empty">此合集暂无规则</div>';
+            : '<div class="blai-home-card-empty">此分组暂无条目，可点右上角「+」直接添加</div>';
 
         const isEnabled = r.enabled !== false;
         const riskIndicatorHtml = isRuleActivationWarningEnabled(r)
@@ -473,13 +628,19 @@ export function renderTags() {
                   role="button"
                   tabindex="0"></i>`
             : '';
+        const expandActionHtml = subRules.length > maxPreview && !isFiltering
+            ? `<button class="blai-card-expand-btn blai-home-card-menu" type="button" data-index="${i}" title="${isGroupExpanded ? '收起条目' : '展开全部条目'}" aria-label="${isGroupExpanded ? '收起条目' : '展开全部条目'}"><i class="fas fa-chevron-${isGroupExpanded ? 'up' : 'down'}" aria-hidden="true"></i></button>`
+            : '';
         const checkedAttr = isEnabled ? 'checked' : '';
+        const groupMetaSummary = isFiltering && indexedSubRules.length !== subRules.length
+            ? `命中 ${indexedSubRules.length}/${subRules.length} 条`
+            : summarizeGroupWorkbenchMeta(subRules);
 
         return `
             <article class="blai-home-card ${!isEnabled ? 'blai-is-disabled' : ''}" data-index="${i}">
                 <header class="blai-home-card-header">
                     <div class="blai-home-card-heading">
-                        <label class="blai-batch-checkbox-label blai-home-selection-control" title="选择此规则合集">
+                        <label class="blai-batch-checkbox-label blai-home-selection-control" title="选择此规则分组">
                             <input type="checkbox" class="batch-item-checkbox" data-index="${i}">
                             <span class="blai-home-selection-indicator" aria-hidden="true"></span>
                             <span class="blai-visually-hidden">选择 ${name}</span>
@@ -487,25 +648,41 @@ export function renderTags() {
                         <label class="blai-home-enabled-control" title="启用或停用此规则组">
                             <input type="checkbox" class="blai-rule-toggle" data-index="${i}" ${checkedAttr}>
                             <span class="blai-home-enabled-indicator" aria-hidden="true"></span>
-                            <span class="blai-home-card-title">${name}</span>
-                            <span class="blai-home-card-count">${subRules.length} 条</span>
+                            <span class="blai-home-card-title-wrap">
+                                <span class="blai-home-card-title">${name}</span>
+                                <span class="blai-home-card-meta">${groupMetaSummary}</span>
+                            </span>
                         </label>
                     </div>
                     <div class="blai-home-card-actions">
                         ${riskIndicatorHtml}
-                        <button class="blai-rule-edit blai-home-card-menu" type="button" data-index="${i}" title="打开合集" aria-label="打开合集"><i class="fas fa-ellipsis-vertical" aria-hidden="true"></i></button>
+                        <button class="blai-card-add-subrule blai-home-card-menu" type="button" data-index="${i}" title="在此分组直接新增条目" aria-label="在此分组直接新增条目"><i class="fas fa-plus" aria-hidden="true"></i></button>
+                        ${expandActionHtml}
+                        <button class="blai-rule-edit blai-home-card-menu" type="button" data-index="${i}" title="编辑分组名与条目排序" aria-label="编辑分组名与条目排序"><i class="fas fa-sliders" aria-hidden="true"></i></button>
                     </div>
                 </header>
                 ${bodyHtml}
             </article>`;
     }).join('');
 
-    container.html(html || '<div class="blai-home-empty-state"><i class="fas fa-folder-open" aria-hidden="true"></i><strong>当前没有规则合集</strong><span>点击“添加”创建第一个合集</span></div>');
+    const emptyHtml = isFiltering
+        ? '<div class="blai-home-empty-state"><i class="fas fa-filter-circle-xmark" aria-hidden="true"></i><strong>没有符合当前筛选条件的规则</strong><span>可清空筛选词或切换回「全部」策略查看</span></div>'
+        : '<div class="blai-home-empty-state"><i class="fas fa-folder-open" aria-hidden="true"></i><strong>当前方案暂无规则分组</strong><span>点击「新建分组」或顶栏「滤味全量」载入完整规则库</span></div>';
+
+    container.html(html || emptyHtml);
+
+    const totalSubRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules) ? rule.subRules.length : 0), 0);
     const aiRuleCount = rules.reduce((count, rule) => count + (Array.isArray(rule?.subRules)
         ? rule.subRules.filter((sub) => sub?.rewriteMode === 'ai').length
         : 0), 0);
     $('#blai-rule-group-count').text(String(rules.length));
+    $('#blai-subrule-total-count').text(String(totalSubRuleCount));
     $('#blai-ai-rule-count').text(String(aiRuleCount));
+
+    const summaryText = isFiltering
+        ? `当前筛选命中 ${visibleGroupsCount} 组 · ${visibleSubRulesCount} 条规则`
+        : '点击任意规则行可直接编辑 · 左侧圆点可单独启停';
+    syncWorkbenchFilterControlsUi(summaryText);
     markRulesUiDirty(false);
 }
 

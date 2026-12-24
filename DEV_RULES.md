@@ -72,7 +72,7 @@
 ## 5. 版本号、更新日志与交接规范
 
 * **版本号格式与同步递增规范**：
-  * 版本号保持兼容 `src/update/status.js` 中 `compareBuildVersions` 的语义化格式（如 `4.0.0`、`4.0.1`、`4.1.0` 或 `4.0.0-fix.1`）。
+  * 版本号保持兼容 `src/update/status.js` 中 `compareBuildVersions` 的语义化格式（如 `1.0.0`、`1.0.1`、`1.1.0` 或 `1.0.0-fix.1`）。
   * 每次完成代码修改或修复后，必须**同步递增以下全部实际文件中的版本号**：
     1. `/manifest.json`（更新 `"version"` 与 `"update_note"` 字段）
     2. `/preview/index.html`（更新 `#plugin-version` 显示版本号与“最近更新记录”列表）

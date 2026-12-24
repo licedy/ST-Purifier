@@ -9,8 +9,8 @@ export const composerButtonScriptId = 'veridis-rewrite-composer-button';
 export const composerButtonName = 'AI 改写';
 export const composerButtonAiRewriteEvent = 'veridis-rewrite:manual-ai-rewrite-latest';
 
-const composerButtonScriptName = '[Veridis Rewrite] 手动 AI 改写按钮';
-const composerButtonScriptInfo = '由 Veridis Rewrite 管理；请通过 Veridis 工具页设置启用或停用。';
+const composerButtonScriptName = '[净化工坊] 手动 AI 改写按钮';
+const composerButtonScriptInfo = '由净化工坊（ST-Purifier）管理；请通过工具页设置启用或停用。';
 const composerButtonScriptContent = `eventOn(getButtonEvent('${composerButtonName}'), () => {
     eventEmit('${composerButtonAiRewriteEvent}');
 });`;

@@ -35,6 +35,8 @@ import {
     escapeRegExp,
     getAiXmlScopeTag,
 } from './matching.js';
+import { collectXmlCommentRanges } from './commentProtection.js';
+import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
 
 // Owns normal-message readiness/scheduling, request orchestration, pending/final-cleanse,
 // retry/cancellation, status UI, and accepted/fallback routing; task checks, matching,
@@ -732,10 +734,10 @@ function buildAiRewriteCandidate(payload, options = {}) {
     const frozenSnapshot = isAutomatic && payload && typeof payload === 'object' && typeof payload.snapshotText === 'string'
         ? payload.snapshotText
         : '';
-    const sourceText = isAutomatic
+    const rawSourceText = isAutomatic
         ? (frozenSnapshot || currentText)
         : (rebaseFromCurrentText ? currentText : (previous?.originalMes ?? currentText));
-    if (!sourceText.trim()) {
+    if (!rawSourceText.trim()) {
         recordAiRewriteDebug('task-source-empty', {
             index,
             branchKey,
@@ -751,6 +753,13 @@ function buildAiRewriteCandidate(payload, options = {}) {
     }
 
     const taskSettings = snapshotAiRewriteTaskSettings(settings, aiSettings);
+    const sourceText = taskSettings.settings.cjkPunctuationNormalizeEnabled === true
+        ? normalizeScopedCjkPunctuation(rawSourceText, taskSettings.settings, {
+            protectedRanges: taskSettings.aiSettings?.protectXmlComments === true
+                ? collectXmlCommentRanges(rawSourceText)
+                : [],
+        }).text
+        : rawSourceText;
     const { wholeMessage, tagName } = getAiXmlScopeTag(taskSettings.aiSettings);
     const segments = collectAiXmlScopeSegments(sourceText, taskSettings.aiSettings);
     if (segments.length === 0) {
@@ -806,6 +815,7 @@ function buildAiRewriteCandidate(payload, options = {}) {
             messageRef: msg,
             branchKey,
             originalText: sourceText,
+            rawSourceText,
             snapshotText: sourceText,
             items: originalItems,
             rawAiMatchCount: matches.length,

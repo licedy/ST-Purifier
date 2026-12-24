@@ -41,7 +41,8 @@ export function applyPromptChannelToMessages(messages, settings = {}, options = 
         }).dataProcessors;
 
     const shouldRunPerMessage = (processors && processors.length > 0)
-        || settings?.punctuationGovernanceEnabled === true;
+        || settings?.punctuationGovernanceEnabled === true
+        || settings?.cjkPunctuationNormalizeEnabled === true;
     const shouldRunCrossFloor = settings?.crossFloorRadarEnabled !== false;
 
     if (!shouldRunPerMessage && !shouldRunCrossFloor) {

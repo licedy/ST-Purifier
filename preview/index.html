@@ -103,29 +103,26 @@
 <body>
   <main>
     <header>
-      <h1 id="plugin-name">净化工坊</h1>
-      <span class="version" id="plugin-version">v4.4.0</span>
+      <h1 id="plugin-name">净化工坊（ST-Purifier）</h1>
+      <span class="version" id="plugin-version">v1.0.0</span>
     </header>
 
     <section>
       <h2>插件简介</h2>
       <p>
-        面向 SillyTavern 与 TauriTavern（桌面端 / 移动端 WebView）的纯原生 ES Module 统一文本治理扩展插件，免编译直接加载生效。融合屏蔽词净化改写、两级嵌套标签作用域筛选与去 AI 味滤味引擎。本页面仅作为开发环境极简静态发布说明页，不包含任何插件运行逻辑。
+        面向 SillyTavern 与 TauriTavern（桌面端 / 移动端 WebView）的纯原生 ES Module 统一文本治理扩展插件（标准安装目录名：<code>ST-Purifier</code>），免编译直接加载生效。提供现代化一体治理工作台，完整融合 18 组《滤味工坊·全量完整版》规则引擎、两级嵌套标签作用域筛选、Claude 正文英文标点无感转中文与副 API 局部改写把关。本页面仅作为开发环境极简静态发布说明页，不包含任何插件运行逻辑。
       </p>
     </section>
 
     <section>
       <h2>最近更新记录</h2>
       <ul>
-        <li><strong>4.4.0（2026-12-23）</strong>：完成净化工坊全链路收官——新增两级作用域标点防泛滥治理（自动规整连续标点并限制旁白破折号/省略号/感叹号密度，跳过引号对白）、跨楼层复读雷达（起手/收尾/高频套路检测）与 Prompt 通道旧层复读静默裁减、副 API 改写防字数暴走/防删句/防复油二次把关、楼层尾轻量可折叠诊断角标与分支安全单处忽略锁定；净化页新增「高阶治理与诊断」开关区，并清理融合期临时参考附件。</li>
-        <li><strong>4.2.0（2026-12-23）</strong>：完成滤味工坊核心能力有机融合——统一规则模型新增生效通道（双通道 / 仅不喂AI防传染 / 仅正文 / 仅雷达监测）、FNV-1a 确定性哈希轮换、引号对白保护、同楼密度闸门（满 N 留 K 替余）、上下文保护词与删词标点缝合；接入 <code>CHAT_COMPLETION_PROMPT_READY</code> 上下文防传染通道与透视窗味觉雷达诊断；规则编辑器支持可视化配置与一键导入 6 组滤味精选规则包。</li>
-        <li><strong>4.1.0（2026-12-23）</strong>：上线两级嵌套作用范围切片引擎（支持带属性/同名嵌套目标正文标签白名单，以及内部保护子标签与自定义美化正则块同时剥离），统一覆盖程序替换、流式过滤、AI 改写与深度净化四条管线；升级净化页交互界面；移除上游远程反馈网关，保留纯本地诊断中心；补充两级作用域专项单元测试。</li>
-        <li><strong>4.0.0（2026-12-23）</strong>：完成仓库二改初始化，正式定名“净化工坊”；建立 <code>DEV_RULES.md</code> 开发总规则（明确两级嵌套标签作用域与统一四步文本治理内核）；清洗旧文档并重置更新日志；上线零依赖极简预览台。</li>
+        <li><strong>1.0.0（2026-12-23）</strong>：净化工坊（<code>ST-Purifier</code>）全新重构首发——上线现代化一体治理工作台（治理 / 副 API / 范围 / 工具）、六大核心治理引擎开关矩阵、即时策略筛选与条目一键直编；内置完整 18 组《滤味工坊·全量完整版》独立方案（含导致/致使因果句、不是…而是…否定对照句、去文言文化、词池哈希轮换、躯体化密度闸门、Prompt 防传染与味觉雷达）并支持一键切换或并入；提供两级嵌套正文作用域一键屏蔽模板（<code>image###…###</code> 生图块、HTML 注释、状态栏、代码块）；实装 Claude 正文英文标点无感转中文（不污染透视差异与楼层角标）、标点防泛滥治理、跨楼层复读雷达、副 API 防复油二次把关及楼层尾轻量折叠诊断角标。</li>
       </ul>
     </section>
 
     <footer>
-      加载入口：<code>manifest.json</code> → <code>index.js</code> / <code>style.css</code>（纯原生免构建）
+      标准目录：<code>third-party/ST-Purifier</code> · 加载入口：<code>manifest.json</code> → <code>index.js</code> / <code>style.css</code>（纯原生免构建）
     </footer>
   </main>
 </body>
