@@ -89,6 +89,11 @@ test('scanCrossFloorRepeats detects opening, closing, and recurring motifs while
     assert.equal(report.closingRepeats, 1);
     assert.ok(report.motifRepeats >= 1);
     assert.ok(report.items.some((item) => item.kind === 'motif-repeat' && item.matchedText.includes('轻轻摩挲着袖口')));
+    // Floor numbers must match SillyTavern 0-based mesid (#0 楼 is assistant, #1 楼 is user — never report #1)
+    for (const item of report.items) {
+        assert.ok(item.snippet.includes('#0 楼'), `expected 0-indexed #0 楼 in snippet, got: ${item.snippet}`);
+        assert.ok(!item.snippet.includes('#1'), `must never shift #0 assistant into #1 user floor: ${item.snippet}`);
+    }
     // Status block text must never be flagged
     assert.ok(!report.items.some((item) => item.matchedText.includes('血量')));
 
@@ -99,6 +104,18 @@ test('scanCrossFloorRepeats detects opening, closing, and recurring motifs while
     });
     assert.equal(filtered.openingRepeats, 0);
     assert.equal(filtered.closingRepeats, 1);
+
+    // A repeated 10-char phrase inside long clauses must emit 1 full motif capsule instead of shifted 8-char fragments
+    const overlapChat = [
+        { is_user: false, mes: '<context>黑暗里指尖反复碾过前壁最酸软的那团嫩肉，直到呼吸彻底乱了节奏。</context>' },
+        { is_user: true, mes: '……' },
+        { is_user: false, mes: '<context>温热掌心再次擦过前壁最酸软的那团嫩肉，带起一阵细密的颤栗。</context>' },
+    ];
+    const overlapReport = scanCrossFloorRepeats(overlapChat, 2, twoLevelScopeSettings);
+    const motifHits = overlapReport.items.filter((item) => item.kind === 'motif-repeat' && item.rawPhrase.includes('酸软'));
+    assert.equal(motifHits.length, 1);
+    assert.ok(motifHits[0].rawPhrase.includes('前壁最酸软的那团嫩肉'));
+    assert.ok(motifHits[0].snippet.includes('#0 楼'));
 });
 
 test('maskCrossFloorRepeatsForPrompt and applyPromptChannelToMessages trim earlier duplicate openings/closings deterministically', () => {

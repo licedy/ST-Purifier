@@ -113,7 +113,8 @@ export function inferSubRuleOperator(sub = {}) {
     if (SUBRULE_OPERATORS.includes(source.operator)) {
         return source.operator;
     }
-    if (source.channel === 'monitor') {
+    const rawChannel = source.channel ?? source.governance?.channel;
+    if (rawChannel === 'monitor') {
         return 'monitor_only';
     }
     if (source.rewriteMode === 'ai') {
@@ -150,9 +151,10 @@ export function normalizeSubRuleGovernance(sub = {}) {
     const source = sub && typeof sub === 'object' ? sub : {};
     const explicitOperator = SUBRULE_OPERATORS.includes(source.operator) ? source.operator : '';
     const inferredOperator = inferSubRuleOperator(source);
+    const rawChannel = source.channel ?? source.governance?.channel;
     const channel = explicitOperator === 'monitor_only'
         ? 'monitor'
-        : (SUBRULE_CHANNELS.includes(source.channel) ? source.channel : 'both');
+        : (SUBRULE_CHANNELS.includes(rawChannel) ? rawChannel : 'both');
     const pickStrategy = SUBRULE_PICK_STRATEGIES.includes(source.pickStrategy) ? source.pickStrategy : 'random';
     const skipDialogue = source.skipDialogue === true;
     const clauseSurgery = source.clauseSurgery === true;

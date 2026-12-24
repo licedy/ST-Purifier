@@ -31,6 +31,7 @@ import {
     countMatchedAiRules,
     extractCurrentAiRewriteScope,
     collectAiMatches,
+    collectCrossFloorAiMatches,
     collectAiXmlScopeSegments,
     escapeRegExp,
     getAiXmlScopeTag,
@@ -38,6 +39,7 @@ import {
 import { collectXmlCommentRanges } from './commentProtection.js';
 import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
 import { buildRadarHitFingerprint, getFloorIgnoredFingerprints } from '../governance/floorPins.js';
+import { scanGovernanceRadar } from '../governance/radar.js';
 
 // Owns normal-message readiness/scheduling, request orchestration, pending/final-cleanse,
 // retry/cancellation, status UI, and accepted/fallback routing; task checks, matching,
@@ -767,24 +769,36 @@ function buildAiRewriteCandidate(payload, options = {}) {
         return { task: null, reason: `未找到完整 <${tagName}>...</${tagName}>` };
     }
 
-    const ignoredFingerprints = !isAutomatic ? getFloorIgnoredFingerprints(msg) : null;
-    const rawMatches = collectAiMatches(sourceText, settings, taskSettings.aiSettings, {
+    const ignoredFingerprints = !isAutomatic ? getFloorIgnoredFingerprints(msg, branchKey) : null;
+    const ignoredMonitorRuleMatches = new Set();
+    if (!isAutomatic && ignoredFingerprints && ignoredFingerprints.size > 0) {
+        const liveRadar = scanGovernanceRadar(currentText, settings, { maxItems: 64 });
+        for (const item of liveRadar?.items || []) {
+            const fp = buildRadarHitFingerprint(item);
+            if (ignoredFingerprints.has(fp)) {
+                ignoredMonitorRuleMatches.add(`${item.ruleName || ''}|${item.matchedText || ''}`);
+            }
+        }
+    }
+
+    const rawRuleMatches = collectAiMatches(sourceText, settings, taskSettings.aiSettings, {
         includeMonitor: !isAutomatic,
     });
-    const matches = ignoredFingerprints && ignoredFingerprints.size > 0
-        ? rawMatches.filter((m) => {
+    const ruleMatches = ignoredMonitorRuleMatches.size > 0
+        ? rawRuleMatches.filter((m) => {
             if (m?.governance?.channel !== 'monitor') return true;
-            const fp = buildRadarHitFingerprint({
-                channel: 'monitor',
-                ruleName: m.ruleName || '',
-                matchedText: m.matchedText || '',
-                start: m.start,
-            });
-            return !ignoredFingerprints.has(fp);
+            return !ignoredMonitorRuleMatches.has(`${m.ruleName || ''}|${m.matchedText || ''}`);
         })
-        : rawMatches;
+        : rawRuleMatches;
+
+    const crossFloorMatches = !isAutomatic
+        ? collectCrossFloorAiMatches(sourceText, chat, index, settings, taskSettings.aiSettings, {
+            ignoredFingerprints,
+        })
+        : [];
+    const matches = [...ruleMatches, ...crossFloorMatches].sort((a, b) => a.start - b.start || a.end - b.end);
     if (matches.length === 0) {
-        return { task: null, reason: wholeMessage ? '整条消息内未命中 AI 润色或软八股监测规则' : `<${tagName}> 内未命中 AI 润色或软八股监测规则` };
+        return { task: null, reason: wholeMessage ? '整条消息内未命中待润色规则、软八股或跨层复读项' : `<${tagName}> 内未命中待润色规则、软八股或跨层复读项` };
     }
     const originalItems = buildRewriteItems(
         sourceText,

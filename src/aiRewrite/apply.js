@@ -4,6 +4,7 @@ import { queueIncrementalChatSave } from '../chat/persistence.js';
 import { clearMessageDisplayText, commitCurrentMessageText, getMessageDiffBranchKey, syncCurrentSwipeExtra } from '../chat/messageBranch.js';
 import { applyScopedCompiledReplacements } from '../rules/engine.js';
 import { refreshDiffViewer } from '../diff/state.js';
+import { injectDiffButtons } from '../diff/view.js';
 import { maintainDiffRetention } from '../diff/retention.js';
 import { getMessageDiffMeta, writeMessageDiffAiStage, writeMessageDiffProgram } from '../diff/messageMeta.js';
 import { beginAtomicMessageDisplaySwap } from '../dom/message.js';
@@ -17,6 +18,7 @@ import { trimCopiedBoundaryDialogue } from './boundaryDialogue.js';
 import { trimAddedNarrationCopies } from './narrationCopies.js';
 import { validateAndGuardAiReplacements } from '../governance/aiGuard.js';
 import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
+import { getFloorPinState } from '../governance/floorPins.js';
 
 // Owns Original-based AI/fallback composition, the final normal Program pass,
 // manual tail preservation, and the atomic message/Swipe + branch-provenance commit.
@@ -101,6 +103,7 @@ function commitRewriteText(taskLike, prepared, mode) {
         } else {
             atomicSwap?.release();
         }
+        injectDiffButtons([index]);
         recordAiRewriteDebug('atomic-commit', {
             generationId: taskLike.generationId || '',
             index,
@@ -233,6 +236,8 @@ function applyRewritePlan(task, selectedReplacements, mode) {
         task.settings,
         {
             skipCjkPunctuationNormalize: true,
+            hashSeed: `floor-${task.index}:${task.branchKey || 'main'}`,
+            floorPins: getFloorPinState(msg, task.branchKey),
             protectedRanges: task.aiSettings?.protectXmlComments === true
                 ? collectXmlCommentRanges(composition.text)
                 : [],

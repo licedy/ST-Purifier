@@ -17,11 +17,14 @@ import {
     inspectScopedFloorGovernance,
 } from '../src/rules/engine.js';
 import { inferSubRuleOperator } from '../src/rules/model.js';
-import { collectAiMatches } from '../src/aiRewrite/matching.js';
+import { collectAiMatches, collectCrossFloorAiMatches } from '../src/aiRewrite/matching.js';
+import { computeFloorDiagnosticSummary } from '../src/governance/floorBadge.js';
+import { scanCrossFloorRepeats } from '../src/governance/crossFloorRadar.js';
 import { initAppContext } from '../src/host/appContext.js';
 import { defaultSettings, extensionName } from '../src/settings/defaults.js';
 import {
     performGlobalChatMaintenance,
+    reconcileFloorAtIndex,
     reconcileTrackedChatFloors,
     toggleFloorRevertAtIndex,
 } from '../src/chat/cleanse.js';
@@ -292,16 +295,17 @@ test('Live baseline-driven historical floor runtime & per-hit drawer pins (放�
     assert.ok(!chat[1].mes.includes('指节微微泛白'));
     assert.ok(!chat[1].mes.includes('那儿'));
 
-    // 2. Inspect floor hits against baseline
+    // 2. Inspect floor hits against baseline (per-swipe hashSeed)
     const inspection1 = inspectScopedFloorGovernance(baselineMes, settings, {
         channel: 'display',
-        hashSeed: 'floor-1',
+        hashSeed: 'floor-1:swipe:0',
         floorPins: getFloorPinState(chat[1]),
     });
     assert.equal(inspection1.hits.length, 2);
     const clauseHit = inspection1.hits.find((h) => h.operator === 'clause_surgery');
     const poolHit = inspection1.hits.find((h) => h.operator === 'hash_pool');
     assert.ok(clauseHit && poolHit);
+    assert.equal(poolHit.canSwap, true);
 
     // 3. Per-hit ↻ 换词 (incrementFloorHitSwapOffset) rotates candidate deterministically on live re-projection
     const beforePoolReplacement = poolHit.replacementText;
@@ -309,7 +313,7 @@ test('Live baseline-driven historical floor runtime & per-hit drawer pins (放�
     reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: false });
     const inspectionAfterSwap = inspectScopedFloorGovernance(baselineMes, settings, {
         channel: 'display',
-        hashSeed: 'floor-1',
+        hashSeed: 'floor-1:swipe:0',
         floorPins: getFloorPinState(chat[1]),
     });
     const swappedPoolHit = inspectionAfterSwap.hits.find((h) => h.fingerprint === poolHit.fingerprint);
@@ -342,4 +346,133 @@ test('Live baseline-driven historical floor runtime & per-hit drawer pins (放�
     assert.equal(chat[1].mes, baselineMes);
     assert.equal(toggleFloorRevertAtIndex(1), true);
     assert.ok(!chat[1].mes.includes('指节微微泛白'));
+});
+
+test('Manual AI 润色本楼 collects cross-floor repeat motifs + channel:monitor program rules while respecting ignored capsules', () => {
+    const settings = {
+        ...baseScopeSettings,
+        crossFloorRadarEnabled: true,
+        aiRewrite: { xmlScopeTag: 'context' },
+        rules: [
+            {
+                name: '自定义仅监测规则（program 模式）',
+                enabled: true,
+                subRules: [
+                    {
+                        enabled: true,
+                        mode: 'text',
+                        rewriteMode: 'program',
+                        governance: { channel: 'monitor' },
+                        targets: ['琥珀色微光'],
+                        replacements: [''],
+                    },
+                ],
+            },
+        ],
+    };
+
+    const chat = [
+        { is_user: false, mes: '<context>他在网球场吊儿郎当地晃着球拍，轻得像在说一件特别日常的事。</context>' },
+        { is_user: true, mes: '你认真点。' },
+        { is_user: false, mes: '<context>窗边漏进一抹琥珀色微光。他低头看着你，轻得像在说一件特别日常的事。</context>' },
+    ];
+
+    // 1. Monitor-channel rule with rewriteMode:'program' is still collected when includeMonitor:true
+    const ruleMatches = collectAiMatches(chat[2].mes, settings, settings.aiRewrite, { includeMonitor: true });
+    assert.equal(ruleMatches.length, 1);
+    assert.equal(ruleMatches[0].matchedText, '琥珀色微光');
+
+    // 2. Cross-floor motif repeat is collected for manual AI polish even when zero single-floor AI rules match
+    const crossMatches = collectCrossFloorAiMatches(chat[2].mes, chat, 2, settings, settings.aiRewrite);
+    assert.ok(crossMatches.length >= 1);
+    assert.ok(crossMatches.some((m) => m.matchedText.includes('轻得像在说一件特别日常的事')));
+
+    // 3. Ignoring the cross-floor capsule excludes it from manual AI polish
+    const report = scanCrossFloorRepeats(chat, 2, settings);
+    const allIgnored = new Set(report.items.map((it) => it.fingerprint));
+    const afterIgnore = collectCrossFloorAiMatches(chat[2].mes, chat, 2, settings, settings.aiRewrite, {
+        ignoredFingerprints: allIgnored,
+    });
+    assert.equal(afterIgnore.length, 0);
+});
+
+test('Multi-swipe isolation: independent Swipe X/Y summaries, per-swipe pins, and simultaneous inactive swipe re-projection', () => {
+    const settings = structuredClone(defaultSettings);
+    settings.logLevel = 0;
+    settings.trackedDiffMessages = 8;
+    settings.cjkPunctuationNormalizeEnabled = false;
+    settings.punctuationGovernanceEnabled = false;
+    settings.targetScopeTags = [{ tagName: 'context', enabled: true }];
+    settings.scopeTags = [];
+    settings.scopeExcludePatterns = [];
+    settings.rules = [
+        {
+            name: '多Swipe测试',
+            enabled: true,
+            subRules: [
+                {
+                    operator: 'word_delete',
+                    mode: 'text',
+                    rewriteMode: 'program',
+                    enabled: true,
+                    targets: ['不自觉地'],
+                    replacements: [''],
+                    skipDialogue: true,
+                },
+            ],
+        },
+    ];
+
+    const swipe0Raw = '<context>第一页：他不自觉地退后一步。</context>';
+    const swipe1Raw = '<context>第二页：她不自觉地握紧衣角。</context>';
+    const msg = {
+        is_user: false,
+        mes: swipe0Raw,
+        swipes: [swipe0Raw, swipe1Raw],
+        swipe_id: 0,
+    };
+    const chat = [{ is_user: true, mes: '开始' }, msg];
+
+    initAppContext({
+        chat,
+        extension_settings: { [extensionName]: settings },
+        saveSettingsDebounced: () => {},
+        saveChatDebounced: () => {},
+        getSillyTavernContext: () => ({ chat }),
+    });
+
+    // Establish baseline on Swipe 1/2 (swipe_id = 0)
+    performGlobalChatMaintenance();
+    assert.equal(msg.mes, '<context>第一页：他退后一步。</context>');
+    assert.equal(msg.swipes[0], '<context>第一页：他退后一步。</context>');
+    const sum0 = computeFloorDiagnosticSummary(chat, 1, settings);
+    assert.equal(sum0.branchKey, 'swipe:0');
+    assert.equal(sum0.swipeIndex, 0);
+    assert.equal(sum0.swipeCount, 2);
+    assert.equal(sum0.activeRuleHitCount, 1);
+
+    // Pin manual edit ONLY on Swipe 1/2
+    setFloorHitManualEdit(msg, sum0.ruleHits[0].fingerprint, '悄悄地', 'swipe:0');
+    reconcileFloorAtIndex(1, { forceRecompute: true, refreshDom: false });
+    assert.equal(msg.mes, '<context>第一页：他悄悄地退后一步。</context>');
+
+    // Flip to Swipe 2/2 (swipe_id = 1) and baseline it
+    msg.swipe_id = 1;
+    msg.mes = msg.swipes[1];
+    reconcileFloorAtIndex(1, { establishBaseline: true, forceRecompute: false, refreshDom: false });
+    assert.equal(msg.mes, '<context>第二页：她握紧衣角。</context>');
+    const sum1 = computeFloorDiagnosticSummary(chat, 1, settings);
+    assert.equal(sum1.branchKey, 'swipe:1');
+    assert.equal(sum1.swipeIndex, 1);
+    assert.equal(sum1.swipeCount, 2);
+    // Swipe 2/2 must NOT inherit Swipe 1/2's manual edit
+    assert.equal(sum1.pinMutationCount, 0);
+
+    // Toggling the rule OFF while viewing Swipe 2/2 also restores inactive Swipe 1/2's swipes[0] cleanly
+    clearFloorPins(msg, 'swipe:0');
+    settings.rules[0].enabled = false;
+    reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: false });
+    assert.equal(msg.mes, swipe1Raw);
+    assert.equal(msg.swipes[1], swipe1Raw);
+    assert.equal(msg.swipes[0], swipe0Raw);
 });

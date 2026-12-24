@@ -18,7 +18,7 @@ import { escapeHtml } from './compare.js';
 import { omitVariableUpdates } from '../text/variableUpdates.js';
 import { renderDiffDocumentInBackground } from './background.js';
 import { collectAiXmlScopeSegments } from '../aiRewrite/matching.js';
-import { clearMessageDisplayText, commitCurrentMessageText, getMessageDiffBranchKey, syncCurrentSwipeExtra } from '../chat/messageBranch.js';
+import { clearMessageDisplayText, commitCurrentMessageText, getMessageDiffBranchKey, getMessageSwipeIndex, syncCurrentSwipeExtra } from '../chat/messageBranch.js';
 import { getMessageDiffMeta, isMessageDiffReverted, setMessageDiffReverted, restoreMessageDiffResult, writeMessageDiffAiStage } from './messageMeta.js';
 import { findRelatedRulesForDiffChange } from './relatedRules.js';
 import { requestManualAiRewriteForMessage } from '../aiRewrite/index.js';
@@ -403,6 +403,10 @@ export function bindDiffEvents() {
         renderedSnapshot = null;
         const msg = getDiffMessageByIndex(index);
         if (!msg) { closeDiffModal(); return; }
+        const swipeIdx = getMessageSwipeIndex(msg);
+        const swipeTotal = Array.isArray(msg?.swipes) ? msg.swipes.length : 0;
+        const swipeSuffix = swipeIdx >= 0 && swipeTotal >= 1 ? ` · Swipe ${swipeIdx + 1}/${swipeTotal}` : '';
+        $('#blai-diff-modal .blai-diff-title-text').text(`#${index} 楼${swipeSuffix} · 净化前文透视`);
         const settings = extension_settings[extensionName];
         const meta = getMessageDiffMeta(msg);
         const mode = settings.diffViewMode || 'snippet';

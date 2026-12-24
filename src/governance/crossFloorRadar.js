@@ -18,11 +18,12 @@ const SUB_CLAUSE_SPLIT_REGEX = /[，,、：:。！？!?\n；;（）()\[\]【】�
 
 function isAssistantRecord(entry) {
     if (!entry || typeof entry !== 'object') return false;
+    if (entry.is_user === true || entry.is_system === true) return false;
     if (typeof entry.role === 'string') {
         const role = entry.role.toLowerCase();
         return role === 'assistant' || role === 'model';
     }
-    return entry.is_user !== true && entry.is_system !== true;
+    return true;
 }
 
 function getRecordText(entry) {
@@ -137,11 +138,11 @@ function extractNarrationMotifCandidates(prose = '') {
         if (cjkOnly.length <= MAX_MOTIF_CLAUSE_LEN && piece.length <= MAX_MOTIF_CLAUSE_LEN + 2) {
             candidates.add(cjkOnly);
         }
-        // Also extract 5-char and 4-char CJK phrases inside longer clauses only via contiguous CJK runs.
+        // Extract contiguous CJK phrases up to MAX_MOTIF_CLAUSE_LEN so 9~14 char repeated phrases stay intact instead of splitting into shifted 8-char fragments.
         if (cjkOnly.length > MAX_MOTIF_CLAUSE_LEN) {
             const cjkRuns = piece.match(/[\u4e00-\u9fff]{5,}/gu) || [];
             for (const run of cjkRuns) {
-                for (let len = Math.min(8, run.length); len >= 5; len -= 1) {
+                for (let len = Math.min(MAX_MOTIF_CLAUSE_LEN, run.length); len >= 5; len -= 1) {
                     for (let i = 0; i <= run.length - len; i++) {
                         candidates.add(run.slice(i, i + len));
                     }
@@ -222,9 +223,10 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
                     label: '跨层起手复读',
                     fingerprint,
                     matchedText: curOpening.display,
+                    rawPhrase: curOpening.raw,
                     sourceFloorIndex: matchedFloors[0],
                     sourceFloorIndices: matchedFloors,
-                    snippet: `与 #${matchedFloors[0] + 1} 层开头高度相似：【${curOpening.display}】`,
+                    snippet: `与 #${matchedFloors[0]} 楼开头高度相似：【${curOpening.display}】`,
                 });
             }
         }
@@ -243,9 +245,10 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
                     label: '跨层收尾复读',
                     fingerprint,
                     matchedText: curClosing.display,
+                    rawPhrase: curClosing.raw,
                     sourceFloorIndex: matchedFloors[0],
                     sourceFloorIndices: matchedFloors,
-                    snippet: `与 #${matchedFloors[0] + 1} 层结尾高度相似：【${curClosing.display}】`,
+                    snippet: `与 #${matchedFloors[0]} 楼结尾高度相似：【${curClosing.display}】`,
                 });
             }
         }
@@ -270,12 +273,17 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
         }
     }
 
-    // Prefer longer motifs first and suppress substrings of already-selected motifs.
+    // Prefer longer motifs first and suppress substrings or heavily-overlapping shifted n-grams of already-selected motifs.
     matchedMotifs.sort((a, b) => b.phrase.length - a.phrase.length || b.floorIndices.length - a.floorIndices.length);
     const chosenMotifs = [];
     for (const candidate of matchedMotifs) {
         if (chosenMotifs.length >= maxMotifs) break;
-        if (chosenMotifs.some((picked) => picked.phrase.includes(candidate.phrase))) continue;
+        const overlapsPicked = chosenMotifs.some((picked) => (
+            picked.phrase.includes(candidate.phrase)
+            || candidate.phrase.includes(picked.phrase)
+            || computeBigramJaccard(picked.phrase, candidate.phrase) >= 0.45
+        ));
+        if (overlapsPicked) continue;
         const fingerprint = `cross:motif:${fnv1a32(candidate.phrase).toString(16)}`;
         if (ignored.has(fingerprint)) continue;
         chosenMotifs.push(candidate);
@@ -284,9 +292,10 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
             label: '跨层高频套路',
             fingerprint,
             matchedText: candidate.phrase,
+            rawPhrase: candidate.phrase,
             sourceFloorIndex: candidate.floorIndices[0],
             sourceFloorIndices: candidate.floorIndices,
-            snippet: `近 ${windowSize} 层重复出现（见 #${candidate.floorIndices[0] + 1} 层）：【${candidate.phrase}】`,
+            snippet: `近 ${windowSize} 层助手回复重复出现（见 #${candidate.floorIndices[0]} 楼）：【${candidate.phrase}】`,
         });
     }
 

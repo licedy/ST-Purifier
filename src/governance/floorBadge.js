@@ -13,6 +13,7 @@ import { refreshDiffViewer } from '../diff/state.js';
 import { queueIncrementalChatSave } from '../chat/persistence.js';
 import { markHostChatDirtyFromIndex } from '../integrations/tauriTavern.js';
 import { reconcileFloorAtIndex, toggleFloorRevertAtIndex } from '../chat/cleanse.js';
+import { getMessageDiffBranchKey, getMessageSwipeIndex } from '../chat/messageBranch.js';
 import { requestManualAiRewriteForMessage } from '../aiRewrite/index.js';
 import { inspectScopedFloorGovernance } from '../rules/engine.js';
 import { getOperatorDisplayLabel } from '../rules/model.js';
@@ -39,6 +40,9 @@ import {
 export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
     const empty = {
         shouldRender: false,
+        branchKey: 'main',
+        swipeIndex: -1,
+        swipeCount: 0,
         hasDiffChange: false,
         hasAiChange: false,
         isReverted: false,
@@ -58,11 +62,14 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
     const msg = chat[index];
     if (!isAssistantMessage(msg) || typeof msg.mes !== 'string') return empty;
 
-    const meta = getMessageDiffMeta(msg);
+    const branchKey = getMessageDiffBranchKey(msg) || 'main';
+    const swipeIndex = getMessageSwipeIndex(msg);
+    const swipeCount = Array.isArray(msg?.swipes) ? msg.swipes.length : 0;
+    const meta = getMessageDiffMeta(msg, branchKey);
     const isReverted = isMessageDiffReverted(msg);
     const hasAiChange = Boolean(meta && meta.aiMes !== null && meta.aiMes !== meta.originalMes);
     const hasDiffChange = Boolean(meta && (meta.programMes !== meta.originalMes || hasAiChange));
-    const floorPins = getFloorPinState(msg);
+    const floorPins = getFloorPinState(msg, branchKey);
     const ignored = floorPins.ignored;
 
     const useZhVariantCompat = settings?.zhVariantCompatEnabled === true && isZhDictionaryReady(settings);
@@ -78,7 +85,7 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
     const inspected = !isReverted
         ? inspectScopedFloorGovernance(baselineForInspection, settings, {
             channel: 'display',
-            hashSeed: `floor-${index}`,
+            hashSeed: `floor-${index}:${branchKey}`,
             floorPins,
             useZhVariantCompat,
             zhVariantOptions,
@@ -86,8 +93,9 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         : { hits: [], punctStats: null };
 
     const ruleHits = Array.isArray(inspected.hits) ? inspected.hits : [];
-    const activeRuleHitCount = ruleHits.filter((h) => !h.ignored).length;
-    const ignoredRuleHitCount = ruleHits.filter((h) => h.ignored).length;
+    const isHitIgnored = (h) => Boolean(h?.isIgnored || h?.ignored);
+    const activeRuleHitCount = ruleHits.filter((h) => !isHitIgnored(h)).length;
+    const ignoredRuleHitCount = ruleHits.filter((h) => isHitIgnored(h)).length;
     const punctFixedCount = Number(inspected.punctStats?.totalFixed) || 0;
 
     const rawRadar = scanGovernanceRadar(msg.mes, settings, {
@@ -123,6 +131,9 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
 
     return {
         shouldRender,
+        branchKey,
+        swipeIndex,
+        swipeCount,
         hasDiffChange,
         hasAiChange,
         isReverted,
@@ -138,8 +149,12 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
     };
 }
 
+function isHitIgnoredFlag(hit) {
+    return Boolean(hit?.isIgnored || hit?.ignored);
+}
+
 function formatHitAfterText(hit) {
-    if (hit.ignored) return '保留原文（已放行）';
+    if (isHitIgnoredFlag(hit)) return '保留原文（已放行）';
     const after = String(hit.replacementText ?? '');
     if (!after) {
         return hit.operator === 'clause_surgery' ? '整句切除' : '已直删';
@@ -147,30 +162,49 @@ function formatHitAfterText(hit) {
     return after;
 }
 
+function formatHitMetaCaption(opLabel, ruleCaption) {
+    const cleanOp = String(opLabel || '').trim();
+    const cleanRule = String(ruleCaption || '').trim();
+    if (!cleanOp) return cleanRule || '净化规则';
+    if (!cleanRule) return cleanOp;
+    const opPrefix = cleanOp.slice(0, 4);
+    if (cleanRule.startsWith(cleanOp) || (opPrefix.length >= 2 && cleanRule.startsWith(opPrefix))) {
+        return cleanRule;
+    }
+    return `${cleanOp} · ${cleanRule}`;
+}
+
 function renderRuleHitRow(index, hit) {
+    const ignored = isHitIgnoredFlag(hit);
+    const isManual = Boolean(hit.isManual || hit.manualText !== undefined);
     const opLabel = getOperatorDisplayLabel(hit.operator || 'hash_pool');
-    const ruleCaption = hit.ruleName || '净化规则';
+    const metaCaption = formatHitMetaCaption(opLabel, hit.ruleName || '净化规则');
     const beforeDisplay = escapeHtml(hit.matchedText || '');
     const afterRaw = String(hit.replacementText ?? '');
     const afterDisplay = escapeHtml(formatHitAfterText(hit));
-    const isDeleted = !hit.ignored && !afterRaw;
+    const isDeleted = !ignored && !afterRaw;
     const fp = escapeHtml(hit.fingerprint || '');
-    const canSwap = !hit.ignored && Number(hit.candidateCount) > 1 && hit.operator !== 'clause_surgery' && hit.operator !== 'word_delete';
+    const hasMultipleCandidates = Boolean(
+        hit.canSwap
+        || (Array.isArray(hit.poolCandidates) && hit.poolCandidates.filter((item) => item !== undefined).length > 1)
+        || Number(hit.candidateCount) > 1,
+    );
+    const canSwap = !ignored && hasMultipleCandidates && hit.operator !== 'clause_surgery' && hit.operator !== 'word_delete';
 
     const swapBtn = canSwap
-        ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-swap" data-index="${index}" data-fingerprint="${fp}" title="轮换候选词池中的下一个平替词">↻ 换词</button>`
+        ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-swap" data-index="${index}" data-fingerprint="${fp}" title="轮换候选词池中的下一个平替词（仅作用于当前 Swipe 页）">↻ 换词</button>`
         : '';
-    const editBtn = !hit.ignored
-        ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-edit" data-index="${index}" data-fingerprint="${fp}" data-current="${escapeHtml(afterRaw)}" title="手动指定本处替换文本">手改</button>`
+    const editBtn = !ignored
+        ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-edit" data-index="${index}" data-fingerprint="${fp}" data-current="${escapeHtml(afterRaw)}" title="手动指定本处替换文本（仅作用于当前 Swipe 页）">手改</button>`
         : '';
-    const toggleIgnoreBtn = hit.ignored
+    const toggleIgnoreBtn = ignored
         ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-toggle-ignore is-restore" data-index="${index}" data-fingerprint="${fp}" title="恢复此处的自动净化">恢复</button>`
-        : `<button type="button" class="blai-floor-hit-btn blai-floor-hit-toggle-ignore" data-index="${index}" data-fingerprint="${fp}" title="在本楼放行此处原文">放行</button>`;
+        : `<button type="button" class="blai-floor-hit-btn blai-floor-hit-toggle-ignore" data-index="${index}" data-fingerprint="${fp}" title="在当前 Swipe 页放行此处原文">放行</button>`;
 
     return `
-        <div class="blai-floor-hit-row${hit.ignored ? ' is-ignored' : ''}" data-fingerprint="${fp}">
+        <div class="blai-floor-hit-row${ignored ? ' is-ignored' : ''}" data-fingerprint="${fp}">
             <div class="blai-floor-hit-main">
-                <span class="blai-floor-hit-meta">${escapeHtml(opLabel)} · ${escapeHtml(ruleCaption)}${hit.isManual ? ' · 手改' : ''}</span>
+                <span class="blai-floor-hit-meta">${escapeHtml(metaCaption)}${isManual ? ' · 手改' : ''}</span>
                 <div class="blai-floor-hit-diff">
                     <del class="blai-floor-hit-before">${beforeDisplay}</del>
                     <span class="blai-floor-hit-arrow" aria-hidden="true">→</span>
@@ -186,43 +220,67 @@ function renderRuleHitRow(index, hit) {
     `;
 }
 
+function renderSwipeBadgeHtml(summary) {
+    if (!Number.isInteger(summary?.swipeIndex) || summary.swipeIndex < 0 || !(summary.swipeCount >= 1)) {
+        return '';
+    }
+    const pageNum = summary.swipeIndex + 1;
+    const total = summary.swipeCount;
+    const multiClass = total > 1 ? ' is-multi' : '';
+    const title = total > 1
+        ? `当前查看第 ${pageNum}/${total} 个 Swipe 回复页；不同 Swipe 的净化结果与微调记录彼此独立`
+        : `当前查看第 1/1 个回复页`;
+    return ` <span class="blai-floor-swipe-pill${multiClass}" title="${escapeHtml(title)}">Swipe ${pageNum}/${total}</span>`;
+}
+
 function renderBadgeMarkup(index, summary) {
     const punctFixedCount = Number(summary.punctStats?.totalFixed) || 0;
     const totalPurified = summary.activeRuleHitCount + punctFixedCount;
-    const summarySegments = [`#${index} 楼净化明细`];
+    const swipeBadgeHtml = renderSwipeBadgeHtml(summary);
+    const statusParts = [];
 
     if (summary.isReverted) {
-        summarySegments.push('已撤回保护（当前显示原文）');
+        statusParts.push('已撤回保护（当前页显示原文）');
     } else {
-        if (summary.hasAiChange) summarySegments.push('AI 已润色');
+        if (summary.hasAiChange) statusParts.push('AI 已润色');
         if (totalPurified > 0 || summary.hasDiffChange) {
-            summarySegments.push(`已净化 ${Math.max(totalPurified, summary.hasDiffChange ? 1 : 0)} 处`);
+            statusParts.push(`已净化 ${Math.max(totalPurified, summary.hasDiffChange ? 1 : 0)} 处`);
         }
         if (summary.totalAlertCount > 0) {
-            summarySegments.push(`待阅监测 ${summary.totalAlertCount} 处`);
+            statusParts.push(`待阅监测 ${summary.totalAlertCount} 处`);
         }
         if (summary.ignoredRuleHitCount > 0) {
-            summarySegments.push(`已放行 ${summary.ignoredRuleHitCount} 处`);
+            statusParts.push(`已放行 ${summary.ignoredRuleHitCount} 处`);
         }
     }
 
-    const revertBtnLabel = summary.isReverted ? '恢复净化' : '撤回本楼';
+    const kickerHtml = `#${index} 楼${swipeBadgeHtml} 净化明细`
+        + (statusParts.length > 0
+            ? ` <span class="blai-floor-sep" aria-hidden="true">·</span> `
+                + statusParts.map(escapeHtml).join(' <span class="blai-floor-sep" aria-hidden="true">·</span> ')
+            : '');
+
+    const revertBtnLabel = summary.isReverted ? '恢复净化' : '撤回本页';
     const clearPinsBtn = summary.pinMutationCount > 0
-        ? `<button type="button" class="blai-floor-clear-pins" data-index="${index}">重置本楼微调 (${summary.pinMutationCount})</button>`
+        ? `<button type="button" class="blai-floor-clear-pins" data-index="${index}">重置本页微调 (${summary.pinMutationCount})</button>`
+        : '';
+    const branchScopeHint = summary.swipeCount > 1 && summary.swipeIndex >= 0
+        ? `<span class="blai-floor-branch-note">当前明细与操作仅针对 Swipe ${summary.swipeIndex + 1}/${summary.swipeCount}</span>`
         : '';
 
     if (summary.isReverted) {
         return `
             <summary class="blai-floor-badge-summary">
-                <span class="blai-floor-badge-kicker">${summarySegments.map(escapeHtml).join(' <span class="blai-floor-sep" aria-hidden="true">·</span> ')}</span>
+                <span class="blai-floor-badge-kicker">${kickerHtml}</span>
             </summary>
             <div class="blai-floor-badge-body">
                 <div class="blai-floor-badge-toolbar">
                     <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
                     <button type="button" class="blai-floor-ai-polish" data-index="${index}">AI 润色本楼</button>
                     <button type="button" class="blai-floor-open-diff" data-index="${index}">对照透视</button>
+                    ${branchScopeHint}
                 </div>
-                <div class="blai-floor-badge-empty">本楼层当前处于免净化保护状态，直接展示原始文本。点击「恢复净化」可重新应用规则。</div>
+                <div class="blai-floor-badge-empty">当前 Swipe 页处于免净化保护状态，直接展示原始文本。点击「恢复净化」可重新应用规则。</div>
             </div>
         `;
     }
@@ -248,7 +306,7 @@ function renderBadgeMarkup(index, summary) {
                     <span class="blai-floor-monitor-kind is-cross">${escapeHtml(item.label || '跨层复读')}</span>
                     <span class="blai-floor-badge-snippet">${escapeHtml(item.snippet)}</span>
                 </div>
-                <button type="button" class="blai-floor-pin-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="在此楼层忽略该提示">忽略</button>
+                <button type="button" class="blai-floor-pin-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="在当前 Swipe 页忽略该提示">忽略</button>
             </div>
         `);
     }
@@ -261,25 +319,25 @@ function renderBadgeMarkup(index, summary) {
                     <span class="blai-floor-monitor-kind">${tag}</span>
                     <span class="blai-floor-badge-snippet"><strong>${escapeHtml(title)}</strong> · ${escapeHtml(item.snippet)}</span>
                 </div>
-                <button type="button" class="blai-floor-pin-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="在此楼层忽略该提示">忽略</button>
+                <button type="button" class="blai-floor-pin-ignore" data-index="${index}" data-fingerprint="${escapeHtml(item.fingerprint)}" title="在当前 Swipe 页忽略该提示">忽略</button>
             </div>
         `);
     }
 
     const alertsSectionHtml = alertRows.length > 0
         ? `<div class="blai-floor-section">
-                <div class="blai-floor-section-head">软八股与跨层监测胶囊（点击上方「AI 润色本楼」可对未忽略项做整句润色）</div>
+                <div class="blai-floor-section-head">软八股与跨层监测胶囊（默认仅标亮不硬删；点上方「AI 润色本楼」可对未忽略项做整句改写）</div>
                 <div class="blai-floor-badge-list">${alertRows.join('')}</div>
            </div>`
         : '';
 
     const fallbackEmptyHtml = (!hitsSectionHtml && !alertsSectionHtml)
-        ? '<div class="blai-floor-badge-empty">本楼已完成净化校验，暂无额外待处理项。</div>'
+        ? '<div class="blai-floor-badge-empty">本页已完成净化校验，暂无额外待处理项。</div>'
         : '';
 
     return `
         <summary class="blai-floor-badge-summary">
-            <span class="blai-floor-badge-kicker">${summarySegments.map(escapeHtml).join(' <span class="blai-floor-sep" aria-hidden="true">·</span> ')}</span>
+            <span class="blai-floor-badge-kicker">${kickerHtml}</span>
         </summary>
         <div class="blai-floor-badge-body">
             <div class="blai-floor-badge-toolbar">
@@ -287,6 +345,7 @@ function renderBadgeMarkup(index, summary) {
                 <button type="button" class="blai-floor-open-diff" data-index="${index}">对照透视</button>
                 <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
                 ${clearPinsBtn}
+                ${branchScopeHint}
             </div>
             ${hitsSectionHtml}
             ${alertsSectionHtml}
@@ -324,6 +383,7 @@ export function ensureMessageFloorBadge(index, messageNode) {
     const badge = existing || document.createElement('details');
     badge.className = 'blai-floor-badge';
     badge.setAttribute('data-index', String(index));
+    badge.setAttribute('data-branch-key', String(summary.branchKey || 'main'));
     badge.innerHTML = renderBadgeMarkup(index, summary);
     if (wasOpen) badge.open = true;
 

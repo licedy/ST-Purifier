@@ -5,12 +5,13 @@ import { applyCharacterPresetBinding } from '../presets/application.js';
 import {
     performGlobalChatMaintenance,
     performIncrementalCleanse,
+    reconcileFloorAtIndex,
     getMessageIndexFromEvent,
 } from '../chat/cleanse.js';
 import { diffRuntimeState, refreshDiffViewer, resetDiffRuntimeState } from '../diff/state.js';
 import { isAssistantMessage } from '../diff/tracking.js';
-import { setCurrentSwipeText } from '../chat/messageBranch.js';
-import { clearMessageDiffMeta, deleteMessageDiffSwipe, isMessageDiffReverted } from '../diff/messageMeta.js';
+import { getMessageSwipeIndex, setCurrentSwipeText } from '../chat/messageBranch.js';
+import { clearMessageDiffMeta, deleteMessageDiffSwipe, getMessageDiffMeta, isMessageDiffReverted } from '../diff/messageMeta.js';
 import { queueIncrementalChatSave } from '../chat/persistence.js';
 import { markHostChatDirtyFromIndex } from '../integrations/tauriTavern.js';
 import { getCurrentCharacterContext, getCurrentChatIdentity } from './context.js';
@@ -272,6 +273,24 @@ export function bindHostLifecycleEvents() {
         // Swipe navigation precedes any new generation; receipt/streaming owns finalization.
         projectDiffButtonFromPayload(index);
         refreshDiffViewer(index);
+
+        // If the user flipped to an existing historical swipe that has not yet been baselined/purified
+        // (and no new swipe generation started synchronously after MESSAGE_SWIPED), reconcile that swipe cleanly.
+        if (isAssistantMessage(msg) && !getMessageDiffMeta(msg) && !isMessageDiffReverted(msg)) {
+            const targetSwipeIdx = getMessageSwipeIndex(msg);
+            if (targetSwipeIdx >= 0) {
+                setTimeout(() => {
+                    const latestChat = getAppContext().chat;
+                    if (!Array.isArray(latestChat) || latestChat[index] !== msg) return;
+                    if (streamingRuntimeState.isStreamingGeneration === true || generationLifecycle.getActive()) return;
+                    if (getMessageSwipeIndex(msg) !== targetSwipeIdx) return;
+                    if (getMessageDiffMeta(msg) || isMessageDiffReverted(msg)) return;
+                    const text = typeof msg.mes === 'string' ? msg.mes.trim() : '';
+                    if (!text || text === '...') return;
+                    reconcileFloorAtIndex(index, { forceRecompute: false, refreshDom: true, saveChat: true });
+                }, 0);
+            }
+        }
     });
     if (event_types.MESSAGE_SWIPE_DELETED) eventSource.on(event_types.MESSAGE_SWIPE_DELETED, (payload) => {
         const messageId = Number.isInteger(payload?.messageId) && payload.messageId >= 0 ? payload.messageId : -1;

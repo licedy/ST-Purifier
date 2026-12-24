@@ -138,7 +138,7 @@ export function cleanseMessageDataAtIndex(index, options = {}) {
         ? streamingFrame.programText
         : applyScopedReplacements(sourceMes, {
             channel: 'display',
-            hashSeed: `floor-${index}`,
+            hashSeed: `floor-${index}:${branchKey || 'main'}`,
             floorPins,
         });
 
@@ -256,7 +256,7 @@ export function reconcileFloorAtIndex(index, options = {}) {
     const floorPins = getFloorPinState(msg, branchKey);
     const cleanedText = applyScopedReplacements(baseSource, {
         channel: 'display',
-        hashSeed: `floor-${index}`,
+        hashSeed: `floor-${index}:${branchKey || 'main'}`,
         floorPins,
     });
 
@@ -270,7 +270,51 @@ export function reconcileFloorAtIndex(index, options = {}) {
         ? writeMessageDiffAiStage(msg, branchKey, diffBaselineMes, meta.aiMes, msg.mes, meta.aiUnchanged || [])
         : writeMessageDiffProgram(msg, branchKey, diffBaselineMes, msg.mes);
 
-    const changed = commitRes.changed || metaChanged;
+    let inactiveSwipesChanged = false;
+    if (Array.isArray(msg.swipes) && msg.swipes.length > 1) {
+        for (let sIdx = 0; sIdx < msg.swipes.length; sIdx++) {
+            const sBranchKey = `swipe:${sIdx}`;
+            if (sBranchKey === branchKey) continue;
+            const sMeta = getMessageDiffMeta(msg, sBranchKey);
+            if (!sMeta || sMeta.reverted === true) continue;
+            const swipeEntry = msg.swipes[sIdx];
+            const currentSwipeText = typeof swipeEntry === 'string' ? swipeEntry : swipeEntry?.mes;
+            if (typeof currentSwipeText !== 'string') continue;
+            if (!allowClobberManual && currentSwipeText !== sMeta.programMes) continue;
+
+            const sBase = sMeta.aiMes !== null ? sMeta.aiMes : sMeta.originalMes;
+            const sPins = getFloorPinState(msg, sBranchKey);
+            const sCleaned = applyScopedReplacements(sBase, {
+                channel: 'display',
+                hashSeed: `floor-${index}:${sBranchKey}`,
+                floorPins: sPins,
+            });
+            if (typeof swipeEntry === 'string') {
+                if (msg.swipes[sIdx] !== sCleaned) {
+                    msg.swipes[sIdx] = sCleaned;
+                    inactiveSwipesChanged = true;
+                }
+            } else if (swipeEntry && typeof swipeEntry === 'object') {
+                if (swipeEntry.mes !== sCleaned) {
+                    swipeEntry.mes = sCleaned;
+                    inactiveSwipesChanged = true;
+                }
+            }
+            const sExtra = msg.swipe_info?.[sIdx]?.extra;
+            if (sExtra && typeof sExtra === 'object' && Object.prototype.hasOwnProperty.call(sExtra, 'display_text')) {
+                delete sExtra.display_text;
+            }
+            const sDiffBase = settings.cjkPunctuationNormalizeEnabled === true
+                ? normalizeScopedCjkPunctuation(sMeta.originalMes, settings).text
+                : sMeta.originalMes;
+            const sMetaChanged = sMeta.aiMes !== null
+                ? writeMessageDiffAiStage(msg, sBranchKey, sDiffBase, sMeta.aiMes, sCleaned, sMeta.aiUnchanged || [])
+                : writeMessageDiffProgram(msg, sBranchKey, sDiffBase, sCleaned);
+            if (sMetaChanged) inactiveSwipesChanged = true;
+        }
+    }
+
+    const changed = commitRes.changed || metaChanged || inactiveSwipesChanged;
     if (changed) {
         markHostChatDirtyFromIndex(index);
     }
@@ -412,6 +456,7 @@ export function performIncrementalCleanse(payload, options = {}) {
  */
 export function performGlobalChatMaintenance() {
     logger.info(`[performGlobalChatMaintenance] 当前聊天维护开始`);
+    markRulesDataDirty();
     const { chat } = getAppContext();
     if (migrateChatDiffMetadata(chat, getCurrentChatMetadata())) {
         markHostChatDirtyFromIndex(0);

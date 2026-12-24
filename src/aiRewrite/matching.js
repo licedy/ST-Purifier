@@ -17,6 +17,7 @@ import { collectVariableUpdateRanges, omitVariableUpdates } from '../text/variab
 import { normalizeSubRuleGovernance } from '../rules/model.js';
 import { collectDialogueRanges, isMatchProtectedByDialogue } from '../governance/dialogue.js';
 import { isMatchProtectedByWords } from '../governance/punctuation.js';
+import { scanCrossFloorRepeats } from '../governance/crossFloorRadar.js';
 
 export function getAiXmlScopeTag(aiSettings, settings = null) {
     if (aiSettings?.forceWholeMessage === true) {
@@ -164,13 +165,19 @@ export function compileAiMatchers(settings, options = {}) {
     (settings.rules || []).forEach((rule, ruleIndex) => {
         if (!rule || rule.enabled === false) return;
         (rule.subRules || []).forEach((subRule, subRuleIndex) => {
-            if (!subRule || subRule.enabled === false || subRule.rewriteMode !== 'ai') return;
+            if (!subRule || subRule.enabled === false) return;
             const governance = normalizeSubRuleGovernance(subRule);
-            if (!includeMonitor && (governance.channel === 'monitor' || governance.channel === 'prompt')) return;
+            const isMonitorRule = governance.channel === 'monitor';
+            if (subRule.rewriteMode !== 'ai' && !(includeMonitor && isMonitorRule)) return;
+            if (!includeMonitor && (isMonitorRule || governance.channel === 'prompt')) return;
             const mode = subRule.mode || 'text';
             const targets = Array.isArray(subRule.targets) ? subRule.targets : [];
             const replacements = Array.isArray(subRule.replacements) ? subRule.replacements : [];
             const ruleLabel = subRule.remark || rule.name || `合集 ${ruleIndex + 1}`;
+            const rawPrompt = String(subRule.aiPromptTemplate || '').trim();
+            const defaultMonitorPrompt = isMonitorRule && !rawPrompt
+                ? `消除此处套话或陈旧意象（${rule.name || ruleLabel}），保留原句核心剧情动作与人物关系，改写得自然克制，严禁新添油腻修饰。`
+                : rawPrompt;
             const base = {
                 ruleIndex,
                 subRuleIndex,
@@ -179,7 +186,7 @@ export function compileAiMatchers(settings, options = {}) {
                 mode,
                 replacements,
                 governance,
-                aiPromptTemplate: String(subRule.aiPromptTemplate || ''),
+                aiPromptTemplate: defaultMonitorPrompt,
             };
 
             targets.forEach((target) => {
@@ -301,6 +308,79 @@ export function collectAiMatches(text, settings, aiSettings, options = {}) {
     }
 
     return matches.sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/**
+ * Collects manual AI-polish match spans for un-ignored cross-floor repetition capsules
+ * (跨层起手复读 / 跨层收尾复读 / 跨层高频套路) inside two-level editable narration scope.
+ */
+export function collectCrossFloorAiMatches(sourceText, chat, targetIndex, settings, aiSettings, options = {}) {
+    if (settings?.crossFloorRadarEnabled === false) return [];
+    const source = String(sourceText || '');
+    if (!source || !Array.isArray(chat) || !Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= chat.length) {
+        return [];
+    }
+    const plan = resolveAiTwoLevelPlan(source, settings, aiSettings, options);
+    if (plan.editableRanges.length === 0) return [];
+
+    // Scan against live chat (plus a fallback against sourceText if phrases shifted during program pass)
+    const report = scanCrossFloorRepeats(chat, targetIndex, settings, {
+        ignoredFingerprints: options.ignoredFingerprints,
+    });
+    if (!Array.isArray(report?.items) || report.items.length === 0) return [];
+
+    const dialogueRanges = collectDialogueRanges(source);
+    const results = [];
+
+    report.items.forEach((item, itemIdx) => {
+        const candidates = [
+            String(item?.rawPhrase || '').trim(),
+            String(item?.matchedText || '').replace(/^…+|…+$/gu, '').trim(),
+        ].filter((p) => p.length >= 4);
+        const uniquePhrases = [...new Set(candidates)];
+        let locatedForItem = false;
+
+        for (const phrase of uniquePhrases) {
+            if (locatedForItem) break;
+            const regex = new RegExp(escapeRegExp(phrase), 'gmu');
+            for (const editableRange of plan.editableRanges) {
+                regex.lastIndex = editableRange.start;
+                let m;
+                while ((m = regex.exec(source)) !== null) {
+                    const matchedText = String(m[0] || '');
+                    const start = m.index;
+                    const end = start + matchedText.length;
+                    if (start >= editableRange.end) break;
+                    if (end > editableRange.end || !matchedText) {
+                        regex.lastIndex += 1;
+                        continue;
+                    }
+                    if (isMatchProtectedByDialogue(start, end, dialogueRanges, source)) {
+                        continue;
+                    }
+                    const refFloor = Number.isInteger(item.sourceFloorIndex) ? `#${item.sourceFloorIndex} 楼` : '前文楼层';
+                    results.push({
+                        ruleIndex: -100 - itemIdx,
+                        subRuleIndex: 0,
+                        ruleName: item.label || '跨层复读治理',
+                        ruleLabel: item.label || '跨层复读治理',
+                        mode: 'text',
+                        replacements: [],
+                        governance: { channel: 'monitor', skipDialogue: true },
+                        aiPromptTemplate: `该表达【${matchedText}】与${refFloor}重复（${item.label || '跨层高频套路'}）。请保留本句核心剧情事实与动作逻辑，换一种全新的自然描写改写此句，彻底消除跨楼层重复套路，严禁新增油腻或夸张修饰。`,
+                        matchedText,
+                        captures: [],
+                        groups: null,
+                        start,
+                        end,
+                    });
+                    locatedForItem = true;
+                }
+            }
+        }
+    });
+
+    return results.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
 function getAiProgramFallbackReplacement(match, sourceText = '') {

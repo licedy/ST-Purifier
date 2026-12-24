@@ -738,9 +738,39 @@
 }
 
 .blai-floor-badge-kicker {
+    display: inline-flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 4px !important;
     font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
     font-weight: 500 !important;
     min-width: 0 !important;
+}
+
+.blai-floor-swipe-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    padding: 1px 6px !important;
+    margin: 0 2px !important;
+    border-radius: 4px !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 600 !important;
+    line-height: 1.35 !important;
+    border: 1px solid color-mix(in srgb, currentColor 20%, transparent) !important;
+    background: color-mix(in srgb, currentColor 6%, transparent) !important;
+}
+
+.blai-floor-swipe-pill.is-multi {
+    color: var(--SmartThemeQuoteColor, #2f6fed) !important;
+    border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #2f6fed) 38%, transparent) !important;
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #2f6fed) 12%, transparent) !important;
+}
+
+.blai-floor-branch-note {
+    margin-left: auto !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    opacity: 0.62 !important;
 }
 
 .blai-floor-sep {
