@@ -15,6 +15,20 @@ export function getTavernHelperGlobalApi() {
     return null;
 }
 
+export function isTavernHelperInstalled() {
+    if (getTavernHelperGlobalApi()) return true;
+    const root = getGlobalObject();
+    if (root?.TavernHelperVersion || root?.SlashCommandParser?.commands?.['th-render']) return true;
+    if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+        try {
+            if (document.querySelector('#tavern_helper, #th_settings, .TH-render, [data-th-render]')) return true;
+        } catch {
+            // Ignore synthetic DOM selector errors
+        }
+    }
+    return false;
+}
+
 function projectEnabledGlobalScript(script) {
     const shujukuTag = String(script?.content || '').match(shujukuLoaderPattern)?.[1] || '';
     return {

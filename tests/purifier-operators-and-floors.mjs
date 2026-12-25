@@ -40,9 +40,15 @@ import {
     reconcileTrackedChatFloors,
     toggleFloorRevertAtIndex,
 } from '../src/chat/cleanse.js';
-import { refreshMessageDisplay } from '../src/chat/display.js';
+import {
+    TAVERN_HELPER_RENDER_MESSAGE_EVENT,
+    refreshMessageDisplay,
+    resetDisplayRefreshRuntimeState,
+    usesManagedTauriTavernChatSurface,
+} from '../src/chat/display.js';
 import {
     containsCustomStatusBarSourceTag,
+    hasUnmountedHtmlDocumentPre,
     pruneExternalStatusBarsBeforeRefresh,
     reconcileDuplicateStatusBarsInMessage,
 } from '../src/dom/message.js';
@@ -1032,8 +1038,13 @@ test('v1.4.5: Streaming status-bar double-render guards & mobile modal checkbox 
 
         refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
         await new Promise((r) => setTimeout(r, 0));
-        assert.equal(emitted.length, 1, 'post-hoc template refresh with emitRenderedEvent: auto must emit CHARACTER_MESSAGE_RENDERED once');
-        assert.equal(emitted[0].type, 'CHARACTER_MESSAGE_RENDERED');
+        const charRendered = emitted.filter((e) => e.type === 'CHARACTER_MESSAGE_RENDERED');
+        assert.equal(charRendered.length, 1, 'post-hoc template refresh with emitRenderedEvent: auto must emit CHARACTER_MESSAGE_RENDERED once');
+        assert.equal(
+            emitted.some((e) => e.type === TAVERN_HELPER_RENDER_MESSAGE_EVENT && e.idx === 0),
+            true,
+            'post-hoc template refresh also wakes JS-Slash-Runner via TH_REQUEST_RENDER_MESSAGE',
+        );
     } finally {
         globalThis.requestAnimationFrame = prevRaf;
     }
@@ -1245,16 +1256,361 @@ test('v1.4.7: Prevent newspaper/custom status-bar double render and orphaned .me
         mesBlock.insertBefore(makeEl('div', { className: 'quiet-card-header', textContent: cardText }), mesText);
         refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
         await new Promise((r) => setTimeout(r, 0));
-        assert.equal(emitted.length, 0, 'skip redundant CHARACTER_MESSAGE_RENDERED when observer already remounted clean card');
+        assert.equal(
+            emitted.filter((e) => e.type === 'CHARACTER_MESSAGE_RENDERED').length,
+            0,
+            'skip redundant CHARACTER_MESSAGE_RENDERED when observer already remounted clean card',
+        );
         assert.equal(mesBlock.querySelectorAll('.quiet-card-header').length, 1, 'exactly 1 status bar card remains after refresh');
 
         // Case 5b: Stale external card exists before refresh, and script only renders on CHARACTER_MESSAGE_RENDERED
+        emitted.length = 0;
         observerRemount = false;
         refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
         await new Promise((r) => setTimeout(r, 0));
-        assert.equal(emitted.length, 1, 'emit CHARACTER_MESSAGE_RENDERED once when no observer remounted the card');
+        assert.equal(
+            emitted.filter((e) => e.type === 'CHARACTER_MESSAGE_RENDERED').length,
+            1,
+            'emit CHARACTER_MESSAGE_RENDERED once when no observer remounted the card',
+        );
         assert.equal(mesBlock.querySelectorAll('.quiet-card-header').length, 1, 'no duplicate card left in .mes_block alongside .mes_text');
     } finally {
+        resetDisplayRefreshRuntimeState();
+        globalThis.document = prevDocument;
+        globalThis.requestAnimationFrame = prevRaf;
+    }
+});
+
+test('v1.4.8: TauriTavern 2.5 managed ChatSurface + BaiBai Toolkit v1.6.11 + TavernHelper coexistence & #curEditTextarea cleanup', async () => {
+    function makeEl(tagName, { className = '', textContent = '', innerHTML = '', style = {}, attrs = {} } = {}) {
+        const el = {
+            nodeType: 1,
+            tagName: tagName.toUpperCase(),
+            id: attrs.id || '',
+            className,
+            textContent,
+            innerHTML,
+            style: { ...style },
+            childNodes: [],
+            get children() { return this.childNodes.filter((n) => n.nodeType === 1); },
+            parentElement: null,
+            parentNode: null,
+            get previousElementSibling() {
+                if (!this.parentElement) return null;
+                const kids = this.parentElement.children;
+                const i = kids.indexOf(this);
+                return i > 0 ? kids[i - 1] : null;
+            },
+            get nextElementSibling() {
+                if (!this.parentElement) return null;
+                const kids = this.parentElement.children;
+                const i = kids.indexOf(this);
+                return i >= 0 && i < kids.length - 1 ? kids[i + 1] : null;
+            },
+            getAttribute: (k) => {
+                if (k === 'id' && el.id) return el.id;
+                return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+            },
+            matches: (sel) => {
+                const classes = String(el.className || '').split(/\s+/).filter(Boolean);
+                return String(sel || '').split(',').some((part) => {
+                    const s = part.trim();
+                    if (!s) return false;
+                    if (s.startsWith('#')) return el.id === s.slice(1);
+                    if (s.startsWith('.')) return classes.includes(s.slice(1));
+                    if (s.startsWith('[') && s.endsWith(']')) {
+                        const attrName = s.slice(1, -1).split('=')[0].trim();
+                        return el.getAttribute(attrName) !== null;
+                    }
+                    if (s.includes('.')) {
+                        const [tagPart, clsPart] = s.split('.');
+                        return el.tagName.toLowerCase() === tagPart.toLowerCase() && classes.includes(clsPart);
+                    }
+                    return s.toLowerCase() === el.tagName.toLowerCase();
+                });
+            },
+            querySelector: (sel) => {
+                for (const child of el.children) {
+                    if (child.matches(sel)) return child;
+                    const found = child.querySelector(sel);
+                    if (found) return found;
+                }
+                return null;
+            },
+            querySelectorAll: (sel) => {
+                const list = [];
+                for (const child of el.children) {
+                    if (child.matches(sel)) list.push(child);
+                    list.push(...child.querySelectorAll(sel));
+                }
+                return list;
+            },
+            appendChild(child) {
+                child.parentElement = el;
+                child.parentNode = el;
+                el.childNodes.push(child);
+                return child;
+            },
+            insertBefore(child, ref) {
+                child.parentElement = el;
+                child.parentNode = el;
+                const idx = el.childNodes.indexOf(ref);
+                if (idx >= 0) el.childNodes.splice(idx, 0, child);
+                else el.childNodes.push(child);
+                return child;
+            },
+            remove() {
+                if (!el.parentNode) return;
+                const idx = el.parentNode.childNodes.indexOf(el);
+                if (idx >= 0) el.parentNode.childNodes.splice(idx, 1);
+                el.parentNode = null;
+                el.parentElement = null;
+            },
+            closest(sel) {
+                let cur = el;
+                while (cur) {
+                    if (cur.matches?.(sel)) return cur;
+                    cur = cur.parentElement;
+                }
+                return null;
+            },
+        };
+        return el;
+    }
+
+    const prevTauri = globalThis.__TAURITAVERN__;
+    const prevBaiBai = globalThis.__baiBaiToolkitExtensionInstalled;
+    const prevTavernHelper = globalThis.TavernHelper;
+    const prevDocument = globalThis.document;
+    const prevRaf = globalThis.requestAnimationFrame;
+
+    const newspaperMes = '<newspaper>\n07:42|2018.12.14|FRIDAY|南京·陵园路·公务车|阴冷/1°C|千重相思|有些话唱出来轻，听进去才知道重。|宁缺|71\n</newspaper>\n\n正文段落。';
+    const cardText = '2018.12.14 · FRIDAY 07:42 PLACE 南京·陵园路·公务车 千重相思 阴冷/1°C';
+
+    const chatEl = makeEl('div', { attrs: { id: 'chat' } });
+    const mesNode = makeEl('div', { className: 'mes', attrs: { mesid: '0' } });
+    const avatarWrap = makeEl('div', { className: 'mesAvatarWrapper' });
+    const mesBlock = makeEl('div', { className: 'mes_block' });
+    const chName = makeEl('div', { className: 'ch_name', textContent: '宁缺' });
+    const mesText = makeEl('div', { className: 'mes_text' });
+    mesBlock.appendChild(chName);
+    mesBlock.appendChild(mesText);
+    mesNode.appendChild(avatarWrap);
+    mesNode.appendChild(mesBlock);
+    chatEl.appendChild(mesNode);
+
+    globalThis.document = {
+        getElementById: (id) => {
+            if (id === 'chat') return chatEl;
+            return chatEl.querySelector(`#${id}`);
+        },
+        querySelector: (sel) => chatEl.querySelector(sel),
+        querySelectorAll: (sel) => chatEl.querySelectorAll(sel),
+    };
+    globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+
+    try {
+        resetDisplayRefreshRuntimeState();
+
+        // 1. Coexistence: TauriTavern 2.5 managed ChatSurface + BaiBai Toolkit v1.6.11 + TavernHelper
+        //    MUST NOT broadcast CHARACTER_MESSAGE_RENDERED (preventing duplicate <newspaper> cards)
+        let managedMode = true;
+        globalThis.__TAURITAVERN__ = {
+            api: {
+                chatSurface: {
+                    isManagedOwnershipRequired: () => managedMode,
+                },
+            },
+        };
+        globalThis.__baiBaiToolkitExtensionInstalled = true;
+        globalThis.TavernHelper = { getTavernHelperVersion: () => '4.0.0' };
+        assert.equal(usesManagedTauriTavernChatSurface(), true);
+
+        // Simulate external status bar mounted OUTSIDE .mes_block directly on .mes
+        const externalRootCard = makeEl('div', { className: 'newspaper-outer-card', textContent: cardText });
+        mesNode.insertBefore(externalRootCard, mesBlock);
+
+        const emitted = [];
+        const redisplayCalls = [];
+        let hostGenerating = false;
+        const mockChat = [{ is_user: false, mes: newspaperMes }];
+        const mockEventSource = {
+            emit: (type, idx) => {
+                emitted.push({ type, idx });
+                if (type === 'CHARACTER_MESSAGE_RENDERED') {
+                    // Simulate ordinary <newspaper> listener that appends another external card if woken again
+                    mesNode.insertBefore(makeEl('div', { className: 'newspaper-outer-card', textContent: cardText }), mesBlock);
+                }
+            },
+        };
+        const mockEventTypes = {
+            CHARACTER_MESSAGE_RENDERED: 'CHARACTER_MESSAGE_RENDERED',
+            USER_MESSAGE_RENDERED: 'USER_MESSAGE_RENDERED',
+            MESSAGE_UPDATED: 'MESSAGE_UPDATED',
+        };
+        let updateBlockImpl = () => {
+            mesText.childNodes = [];
+            mesText.appendChild(makeEl('p', { textContent: '正文段落。' }));
+        };
+        const redisplayChat = async (opts) => {
+            redisplayCalls.push(opts);
+        };
+
+        initAppContext({
+            chat: mockChat,
+            eventSource: mockEventSource,
+            event_types: mockEventTypes,
+            updateMessageBlock: (idx) => updateBlockImpl(idx),
+            redisplayChat,
+            isHostGenerating: () => hostGenerating,
+            getSillyTavernContext: () => ({
+                chatId: 'tauri25-coexist-chat',
+                chat: mockChat,
+                eventSource: mockEventSource,
+                eventTypes: mockEventTypes,
+                updateMessageBlock: (idx) => updateBlockImpl(idx),
+                redisplayChat,
+            }),
+        });
+
+        refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
+        await new Promise((r) => setTimeout(r, 130));
+
+        assert.equal(
+            emitted.filter((e) => e.type === 'CHARACTER_MESSAGE_RENDERED').length,
+            0,
+            'BaiBai Toolkit presence must NEVER force CHARACTER_MESSAGE_RENDERED on managed ChatSurface',
+        );
+        assert.equal(
+            mesNode.querySelectorAll('.newspaper-outer-card').length,
+            1,
+            'ordinary <newspaper> card outside .mes_block stays at strictly 1 copy without duplication',
+        );
+        assert.equal(redisplayCalls.length, 0, 'ordinary <newspaper> without unmounted full-HTML <pre> must not call redisplayChat');
+
+        // Also verify non-managed plain prose with BaiBai installed does NOT force CHARACTER_MESSAGE_RENDERED,
+        // while still waking TavernHelper via TH_REQUEST_RENDER_MESSAGE
+        managedMode = false;
+        emitted.length = 0;
+        externalRootCard.remove();
+        mockChat[0].mes = '这是一段没有任何模板标签的纯正文。';
+        refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
+        await new Promise((r) => setTimeout(r, 30));
+        assert.equal(
+            emitted.filter((e) => e.type === 'CHARACTER_MESSAGE_RENDERED').length,
+            0,
+            'BaiBai Toolkit must not force CHARACTER_MESSAGE_RENDERED on plain prose in standard mode either',
+        );
+        assert.equal(
+            emitted.filter((e) => e.type === TAVERN_HELPER_RENDER_MESSAGE_EVENT && e.idx === 0).length,
+            1,
+            'TH_REQUEST_RENDER_MESSAGE wakes JS-Slash-Runner cleanly when TavernHelper is installed',
+        );
+
+        // 2. hasUnmountedHtmlDocumentPre: distinguishes bare .TH-render shell vs real mounted <iframe>
+        mesText.childNodes = [];
+        const bareThShell = makeEl('div', { className: 'TH-render' });
+        const htmlPre = makeEl('pre');
+        const htmlCode = makeEl('code', { textContent: '<!DOCTYPE html><html><head></head><body><div>MVU Status</div></body></html>' });
+        htmlPre.appendChild(htmlCode);
+        bareThShell.appendChild(htmlPre);
+        mesText.appendChild(bareThShell);
+        assert.equal(
+            hasUnmountedHtmlDocumentPre(mesNode),
+            true,
+            'bare .TH-render folding shell WITHOUT <iframe> must NOT be misjudged as rendered',
+        );
+
+        const realIframe = makeEl('iframe', { attrs: { src: 'about:blank' } });
+        bareThShell.appendChild(realIframe);
+        assert.equal(
+            hasUnmountedHtmlDocumentPre(mesNode),
+            false,
+            '.TH-render containing a real <iframe> is recognized as already mounted',
+        );
+
+        // Adjacent sibling real <iframe> outside .TH-render is also recognized as mounted
+        mesText.childNodes = [];
+        const standalonePre = makeEl('pre', { textContent: '<html><body>Panel</body></html>' });
+        const siblingIframe = makeEl('iframe');
+        mesText.appendChild(standalonePre);
+        mesText.appendChild(siblingIframe);
+        assert.equal(hasUnmountedHtmlDocumentPre(mesNode), false, 'adjacent real <iframe> sibling is recognized as mounted');
+
+        // 3. TauriTavern 2.5 managed ChatSurface local redisplayChat fallback + 1200ms per-floor cooldown
+        managedMode = true;
+        resetDisplayRefreshRuntimeState();
+        redisplayCalls.length = 0;
+        mockChat[0].mes = '正文。\n```html\n<!DOCTYPE html><html><body>MVU 变量栏</body></html>\n```';
+        updateBlockImpl = () => {
+            // hostUpdateMessageBlock rebuilds .mes_text into raw <pre><code> (or bare .TH-render shell)
+            mesText.childNodes = [];
+            const shell = makeEl('div', { className: 'TH-render' });
+            const pre = makeEl('pre');
+            pre.appendChild(makeEl('code', { textContent: '<!DOCTYPE html><html><body>MVU 变量栏</body></html>' }));
+            shell.appendChild(pre);
+            mesText.appendChild(shell);
+        };
+
+        refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
+        await new Promise((r) => setTimeout(r, 140));
+        assert.deepEqual(
+            redisplayCalls,
+            [{ startIndex: 0, fade: false }],
+            'managed ChatSurface triggers redisplayChat({ startIndex: index, fade: false }) after 1 frame + 80ms when HTML <pre> remains unmounted',
+        );
+
+        // Immediate second refresh within 1200ms cooldown must NOT spam redisplayChat again
+        refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
+        await new Promise((r) => setTimeout(r, 140));
+        assert.equal(redisplayCalls.length, 1, '1200ms same-floor cooldown prevents duplicate redisplayChat thrashing');
+
+        // 4. Edit mode (#curEditTextarea) and active generation strictly block redisplayChat AND clean duplicate external cards
+        resetDisplayRefreshRuntimeState();
+        redisplayCalls.length = 0;
+        const editTextarea = makeEl('textarea', {
+            className: 'edit_textarea',
+            textContent: newspaperMes,
+            attrs: { id: 'curEditTextarea' },
+        });
+        mesBlock.appendChild(editTextarea);
+
+        refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
+        await new Promise((r) => setTimeout(r, 140));
+        assert.equal(redisplayCalls.length, 0, 'must NOT call redisplayChat while #curEditTextarea edit mode is active');
+
+        // Verify edit-mode external status-bar duplicate cleanup even when .mes_text has display: none
+        mockChat[0].mes = newspaperMes;
+        mesText.style.display = 'none';
+        mesText.childNodes = [];
+        mesText.appendChild(makeEl('div', { className: 'rendered-newspaper-in-mes-text', textContent: cardText }));
+        const orphanOutsideMesBlock = makeEl('div', { className: 'newspaper-outer-card', textContent: cardText });
+        mesNode.insertBefore(orphanOutsideMesBlock, mesBlock);
+        assert.equal(
+            reconcileDuplicateStatusBarsInMessage(0, mockChat[0]),
+            1,
+            'cleans orphaned external status bar outside .mes_block even when .mes_text is hidden by #curEditTextarea edit mode',
+        );
+        assert.equal(mesNode.children.includes(orphanOutsideMesBlock), false);
+
+        editTextarea.remove();
+        mesText.style.display = '';
+
+        // Active host generation also blocks redisplayChat
+        resetDisplayRefreshRuntimeState();
+        hostGenerating = true;
+        mockChat[0].mes = '```html\n<!DOCTYPE html><html><body>Streaming...</body></html>\n```';
+        refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
+        await new Promise((r) => setTimeout(r, 140));
+        assert.equal(redisplayCalls.length, 0, 'must NOT call redisplayChat while host generation is active');
+    } finally {
+        resetDisplayRefreshRuntimeState();
+        if (prevTauri === undefined) delete globalThis.__TAURITAVERN__;
+        else globalThis.__TAURITAVERN__ = prevTauri;
+        if (prevBaiBai === undefined) delete globalThis.__baiBaiToolkitExtensionInstalled;
+        else globalThis.__baiBaiToolkitExtensionInstalled = prevBaiBai;
+        if (prevTavernHelper === undefined) delete globalThis.TavernHelper;
+        else globalThis.TavernHelper = prevTavernHelper;
         globalThis.document = prevDocument;
         globalThis.requestAnimationFrame = prevRaf;
     }

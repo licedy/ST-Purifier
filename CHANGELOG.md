@@ -4,6 +4,20 @@
 
 ---
 
+## [1.4.8] - 2026-12-25
+
+### 修复 TauriTavern 2.5（托管 ChatSurface）+ 酒馆助手（JS-Slash-Runner）+ 柏宝箱 v1.6.11 共存双渲染与变量状态栏爆代码
+* **移除柏宝箱强制广播 `CHARACTER_MESSAGE_RENDERED`（`src/chat/display.js`）**：
+  * 删除 `shouldNotifyRenderedEvent` 上的 `|| isBaiBaiInstalled` 强制覆盖（柏宝箱 v1.6.11 已不再依赖外部插件代发该事件），并在 `usesManagedTauriTavernChatSurface() === true` 时严格禁止补发 `CHARACTER_MESSAGE_RENDERED`，彻底消除与柏宝箱共存时重复唤醒 `<newspaper>` 等外部普通状态栏脚本产生双份卡片或裸露在 `#curEditTextarea` 上方的问题。
+  * 在托管 ChatSurface 模式下不再预先删除唯一外挂卡片（因为不会补发 `CHARACTER_MESSAGE_RENDERED`），仅对可见重复卡片做收敛去重，确保单份外挂状态栏稳定保留 1 份。
+* **酒馆助手 `TH_REQUEST_RENDER_MESSAGE` 精准唤醒 + TauriTavern 2.5 托管 ChatSurface 局部补渲兜底（`src/chat/display.js`、`src/dom/message.js`、`src/integrations/tavernHelper.js`、`index.js`、`src/host/appContext.js`）**：
+  * 在非静默刷新且检测到酒馆助手或模板/代码消息时，派发 JS-Slash-Runner 私有事件 `TH_REQUEST_RENDER_MESSAGE`（兼容标准模式与 `allow_streaming` 流式渲染模式，不惊动普通状态栏脚本）。
+  * 当 `usesManagedTauriTavernChatSurface() === true` 时，在 `hostUpdateMessageBlock` 后延迟一帧 + `80ms` 检查目标楼层 `.mes_text pre`：若仍存在含完整 HTML 文档特征（`<!doctype html` / `<html` / `<head` / `<body`）的未挂载 `<pre>`（严格校验真实 `<iframe>`，不把无 `<iframe>` 的裸 `.TH-render` 折叠壳误判为已渲染），且当前不在铅笔编辑态（无 `#curEditTextarea`）、不在生成中，则按同楼层 `1200ms` 冷却防抖调用宿主 `redisplayChat({ startIndex: index, fade: false })` 重新挂载变量状态栏 `<iframe>`，并在完成后自动恢复楼层角标与透视按钮。
+* **编辑态与 `.mes_block` 外层重复状态栏清理加固（`src/dom/message.js`、`src/dom/streaming.js`、`src/dom/observer.js`、`src/diff/view.js`）**：
+  * 扩展外部状态栏扫描范围至 `.mes` 根节点直属非原生子节点（`.mes_block` 外部）与 `.mes_block` 内非原生子节点；当楼层处于 `#curEditTextarea` 铅笔编辑态（`.mes_text` 被宿主临时隐藏）时，仍准确识别 `.mes_text` 内已有卡片并清理遗留在编辑框外侧的重复状态栏节点。
+
+---
+
 ## [1.4.7] - 2026-12-25
 
 ### 彻底修复 `newspaper` 等前端状态栏双渲染及点开编辑框仍残留外侧副本的问题

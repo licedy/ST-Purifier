@@ -96,6 +96,8 @@ initAppContext({
     getSillyTavernContext,
     applyStreamFadeIn,
     markWindowedChatDirtyFromIndex: scriptModule.markWindowedChatDirtyFromIndex,
+    redisplayChat: scriptModule.redisplayChat,
+    isHostGenerating: () => Boolean(scriptModule.is_send_press),
     getWorldInfoState: () => world_info,
     setWorldInfoCache: (name, data) => worldInfoCache.set(name, data),
     getCurrentPersonaIdentity: () => user_avatar,

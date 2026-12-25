@@ -4,7 +4,7 @@
     "js": "index.js",
     "css": "style.css",
     "author": "Personal Fork (Based on Veridis)",
-    "version": "1.4.7",
+    "version": "1.4.8",
     "description": "面向 SillyTavern / TauriTavern 的统一文本治理与净化工坊（ST-Purifier）：基于六大统一执行算子（含智能改写/智能监控合一、加权词池平替）与全篇润色副 API 的一体净化引擎，内置病句框与全透明全局治理参数面板。",
-    "update_note": "净化工坊（ST-Purifier）v1.4.7：彻底修复流式生成与净化刷新后 `newspaper` 等前端状态栏出现两次、且点开编辑铅笔后仍有一份残留在编辑框外侧（`.mes_block` 内、`.mes_text` 外）的问题——流式中途识别自定义 XML 状态栏标签与 `.mes_block` 外挂卡片直接跳过二次覆写；调用宿主 `updateMessageBlock` 刷新前自动清理旧外挂状态栏残留并在刷新收敛期自动去重（严格保护酒馆原生节点与第三方无关按钮），同时避免对已由观察器重绘的卡片重复补发渲染事件。"
+    "update_note": "净化工坊（ST-Purifier）v1.4.8：修复在 TauriTavern 2.5（托管虚拟化 ChatSurface）+ 酒馆助手（JS-Slash-Runner）+ 柏宝箱（BaiBai Toolkit v1.6.11）共存场景下的两大渲染问题——移除检测到柏宝箱时对 `CHARACTER_MESSAGE_RENDERED` 的强制广播，杜绝 `<newspaper>` 等外部普通状态栏重复挂载两份或裸露在 `#curEditTextarea` 编辑框外侧；新增 `TH_REQUEST_RENDER_MESSAGE` 私有事件唤醒酒馆助手，并在 TauriTavern 2.5 托管 ChatSurface 下对残留未挂载的完整 HTML `<pre>`（识别无真实 `<iframe>` 的裸 `.TH-render` 折叠壳、排除编辑态与生成中、带 1200ms 同楼层冷却）执行 `redisplayChat({ startIndex, fade: false })` 局部补渲，防止 MVU/变量状态栏爆成原始代码。"
 }

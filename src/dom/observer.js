@@ -6,7 +6,7 @@ import { applyScopedReplacements, buildProcessors } from '../rules/engine.js';
 import { isAllowedChatInputElement, isProtectedNode } from './protection.js';
 import { syncPersonaDescriptionProtectionControl } from '../ui/personaProtection.js';
 import { getLatestTrackableDiffIndices, isAssistantMessage } from '../diff/tracking.js';
-import { resolveMessageIndexFromDomNode } from './message.js';
+import { reconcileDuplicateStatusBarsInMessage, resolveMessageIndexFromDomNode } from './message.js';
 
 let isPurifying = false;
 
@@ -22,6 +22,13 @@ function collectMessageNodes(node, bucket) {
     node.querySelectorAll?.('.mes').forEach((mes) => bucket.push(mes));
 }
 
+function isEditTextareaMutationNode(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (node.id === 'curEditTextarea') return true;
+    if (node.matches?.('#curEditTextarea, textarea.edit_textarea, .edit_textarea')) return true;
+    return Boolean(node.querySelector?.('#curEditTextarea, textarea.edit_textarea'));
+}
+
 function collectDiffButtonIndex(messageNode, retainedDiffIndices, touchedMessageIndices) {
     const { chat } = getAppContext();
     const index = resolveMessageIndexFromDomNode(messageNode);
@@ -35,8 +42,10 @@ export function initDomObserver({ injectDiffButtons }) {
     const chatObserver = new MutationObserver((mutations) => {
         if (isPurifying || streamingRuntimeState.isStreamingGeneration === true) return;
 
+        const { chat } = getAppContext();
         const retainedDiffIndices = new Set(getLatestTrackableDiffIndices());
         const touchedMessageIndices = new Set();
+        const editModeMessageIndices = new Set();
         isPurifying = true;
         try {
             for (let mi = 0; mi < mutations.length; mi++) {
@@ -49,9 +58,18 @@ export function initDomObserver({ injectDiffButtons }) {
                         messageNodes.forEach((mesNode) => {
                             collectDiffButtonIndex(mesNode, retainedDiffIndices, touchedMessageIndices);
                         });
+                        if (isEditTextareaMutationNode(node)) {
+                            const editIdx = resolveMessageIndexFromDomNode(node);
+                            if (editIdx >= 0 && Array.isArray(chat) && isAssistantMessage(chat[editIdx])) {
+                                editModeMessageIndices.add(editIdx);
+                            }
+                        }
                     }
                 }
             }
+            editModeMessageIndices.forEach((editIdx) => {
+                reconcileDuplicateStatusBarsInMessage(editIdx, chat?.[editIdx]);
+            });
         } finally {
             chatObserver.takeRecords();
             injectDiffButtons([...touchedMessageIndices]);

@@ -1,6 +1,12 @@
 import { extensionName } from '../settings/defaults.js';
 import { getAppContext } from '../host/appContext.js';
-import { getMessageDomNode, resolveMessageIndexFromDomNode, isTrackableMessageDomNode } from '../dom/message.js';
+import {
+    getMessageDomNode,
+    isMessageNodeInEditMode,
+    isTrackableMessageDomNode,
+    reconcileDuplicateStatusBarsInMessage,
+    resolveMessageIndexFromDomNode,
+} from '../dom/message.js';
 import { isAssistantMessage, getLatestTrackableDiffIndices } from './tracking.js';
 import { cleanupStrayFloorBadges, ensureMessageFloorBadge } from '../governance/floorBadge.js';
 
@@ -19,6 +25,10 @@ export function ensureMessageDiffButton(index, messageNode) {
     if (nodeIndex !== index) {
         messageNode.querySelectorAll?.('.blai-diff-btn, .blai-floor-badge').forEach(btn => btn.remove());
         return;
+    }
+
+    if (isMessageNodeInEditMode(messageNode)) {
+        reconcileDuplicateStatusBarsInMessage(index, msg);
     }
 
     const { extension_settings } = getAppContext();

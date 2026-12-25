@@ -36,19 +36,36 @@ export function hasMountedRichStatusBarDom(surface) {
     if (surface.querySelector(RICH_STATUS_BAR_SELECTOR)) return true;
 
     const mesBlock = surface.closest?.('.mes_block') || surface.parentElement;
-    if (!mesBlock) return false;
-    const children = Array.from(mesBlock.children || mesBlock.childNodes || []);
-    let sawSurface = false;
-    for (const child of children) {
-        if (child === surface) {
-            sawSurface = true;
-            continue;
+    if (mesBlock) {
+        const children = Array.from(mesBlock.children || mesBlock.childNodes || []);
+        let sawSurface = false;
+        for (const child of children) {
+            if (child === surface) {
+                sawSurface = true;
+                continue;
+            }
+            if (!child || child.nodeType !== 1 || isNativeMessageBlockChild(child)) continue;
+            // Any non-native card mounted before .mes_text (e.g. header status bar) or carrying rich markers
+            if (!sawSurface) return true;
+            if (typeof child.matches === 'function' && child.matches(RICH_STATUS_BAR_SELECTOR)) return true;
+            if (typeof child.querySelector === 'function' && child.querySelector(RICH_STATUS_BAR_SELECTOR)) return true;
         }
-        if (!child || child.nodeType !== 1 || isNativeMessageBlockChild(child)) continue;
-        // Any non-native card mounted before .mes_text (e.g. header status bar) or carrying rich markers
-        if (!sawSurface) return true;
-        if (typeof child.matches === 'function' && child.matches(RICH_STATUS_BAR_SELECTOR)) return true;
-        if (typeof child.querySelector === 'function' && child.querySelector(RICH_STATUS_BAR_SELECTOR)) return true;
+    }
+
+    const mesNode = surface.closest?.('.mes');
+    if (mesNode) {
+        const rootChildren = Array.from(mesNode.children || mesNode.childNodes || []);
+        let sawMesBlock = false;
+        for (const child of rootChildren) {
+            if (child === mesBlock) {
+                sawMesBlock = true;
+                continue;
+            }
+            if (!child || child.nodeType !== 1 || isNativeMessageBlockChild(child)) continue;
+            if (!sawMesBlock) return true;
+            if (typeof child.matches === 'function' && child.matches(RICH_STATUS_BAR_SELECTOR)) return true;
+            if (typeof child.querySelector === 'function' && child.querySelector(RICH_STATUS_BAR_SELECTOR)) return true;
+        }
     }
     return false;
 }

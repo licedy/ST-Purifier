@@ -104,7 +104,7 @@
   <main>
     <header>
       <h1 id="plugin-name">净化工坊（ST-Purifier）</h1>
-      <span class="version" id="plugin-version">v1.4.7</span>
+      <span class="version" id="plugin-version">v1.4.8</span>
     </header>
 
     <section>
@@ -117,6 +117,7 @@
     <section>
       <h2>最近更新记录</h2>
       <ul>
+        <li><strong>1.4.8（2026-12-25）</strong>：修复 <strong>TauriTavern 2.5（托管虚拟化 ChatSurface）+ 酒馆助手（JS-Slash-Runner）+ 柏宝箱（BaiBai Toolkit v1.6.11）</strong> 共存时的两大渲染冲突——移除检测到柏宝箱时对 <code>CHARACTER_MESSAGE_RENDERED</code> 的强制广播，严禁在托管 ChatSurface 下因柏宝箱补发渲染事件唤醒 <code>&lt;newspaper&gt;</code> 等外部状态栏脚本产生双份卡片或裸露在 <code>#curEditTextarea</code> 上方（同步扩展编辑态与 <code>.mes_block</code> 外层重复节点清理）；在非静默刷新时向酒馆助手精准派发私有事件 <code>TH_REQUEST_RENDER_MESSAGE</code>，并在 TauriTavern 2.5 托管 ChatSurface 模式下延迟一帧 + 80ms 检测仍未挂载真实 <code>&lt;iframe&gt;</code> 的完整 HTML 文档 <code>&lt;pre&gt;</code>（不误判无 <code>&lt;iframe&gt;</code> 的裸 <code>.TH-render</code> 折叠壳、排除编辑态与生成中、带 1200ms 同楼层防抖冷却），自动调用宿主 <code>redisplayChat({ startIndex, fade: false })</code> 局部补渲变量状态栏，彻底防止爆成原始代码。</li>
         <li><strong>1.4.7（2026-12-25）</strong>：彻底排查并修复生成消息时 <code>&lt;newspaper&gt;</code> 等前端状态栏频繁渲染两次、且点开铅笔编辑后仍有一份残留在编辑框外侧（<code>.mes_block</code> 内、<code>.mes_text</code> 外，需翻页再翻回才恢复）的问题——流式中途直接识别自定义 XML 状态栏标签、转义 HTML 代码块及 <code>.mes_block</code> 已外挂卡片并跳过二次覆写；调用宿主 <code>updateMessageBlock</code> 刷新前自动清理旧外挂状态栏残留、避免对已由观察器重绘的卡片重复补发 <code>CHARACTER_MESSAGE_RENDERED</code>，并在刷新收敛阶段自动去重可见双份状态栏（严格保护酒馆原生元素、健康单份隐藏源卡主题与无关第三方控件）。</li>
         <li><strong>1.4.6（2026-12-24）</strong>：将楼层「规则处置」卡片重构为 <code>minmax(0, 1fr) auto</code> 左右单行布局，词组与 <code>全句 / 手改 / 放行</code> 按钮同行紧贴、消除右侧大块留白且卡片高度减半；修复透视弹窗顶部颜色说明条被压缩截断的问题并精简标签（<code>原文 · 程序 · AI 改写 · 手改 · AI 未改</code>）；根除「智能监控」条目因误用无效变量回退 <code>rgba(255,255,255,0.5)</code> 白底导致深色模式下灰白字完全看不清且每行臃肿过高的缺陷，重构为高对比度紧凑极简分割行；将 <code>column.css</code> 滚动条样式严格限定至桌面端（<code>&gt;=681px</code>）彻底根除手机端右侧残余滚动条，并将手机端首页顶部操作按钮改为与下方分类标签一致的单行左右滑动栏。</li>
         <li><strong>1.4.5（2026-12-24）</strong>：全面排查并修复手机端弹窗复选框被 <code>.blai-modal-shell input</code> 强制拉伸成竖白条的问题，将全插件所有可见复选框（规则编辑判定条件、范围页全局治理、病句框与深度净化资源勾选）统一重绘为高对比度 16×16 自定义圆角勾选框（清除宿主 <code>::before</code> 干扰，深浅色主题下勾选状态一目了然），并打磨规则编辑弹窗顶部模式下拉、关闭按钮与底部等高按钮排版；修复流式渲染时因流式收尾补发重复 <code>CHARACTER_MESSAGE_RENDERED</code> 及流式中途二次写入含状态栏 HTML 导致 <code>newspaper</code> 等前端状态栏渲染两次的问题。</li>

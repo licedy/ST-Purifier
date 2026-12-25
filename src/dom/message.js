@@ -151,10 +151,17 @@ const EXTERNAL_STATUS_BAR_MARKER_SELECTOR = [
 ].join(', ');
 
 const NATIVE_MES_BLOCK_CHILD_SELECTOR = [
+    'input',
     'textarea',
+    'audio',
     'style',
     'script',
     'link',
+    '.mes_block',
+    '.mesAvatarWrapper',
+    '.avatar',
+    '.mes_select',
+    '.mes_Select',
     '.ch_name',
     '.mes_reasoning_details',
     '.mes_reasoning_header',
@@ -163,6 +170,7 @@ const NATIVE_MES_BLOCK_CHILD_SELECTOR = [
     '.mes_edit',
     '.mes_edit_buttons',
     '.edit_textarea',
+    '#curEditTextarea',
     '.mes_edit_done',
     '.mes_edit_cancel',
     '.mes_bias',
@@ -184,9 +192,12 @@ const NATIVE_MES_BLOCK_CHILD_SELECTOR = [
     '.swipeRightBlock',
     '.lastInContext',
     '.blai-floor-badge',
+    '.blai-diff-btn',
     '[data-blai-floor-badge]',
     '[data-blai-atomic-message-snapshot]',
 ].join(', ');
+
+const FULL_HTML_DOCUMENT_PRE_REGEX = /(?:<!doctype\s+html\b|<html[\s>]|<head[\s>]|<body[\s>]|&lt;!doctype\s+html\b|&lt;html(?:[\s>]|&gt;)|&lt;head(?:[\s>]|&gt;)|&lt;body(?:[\s>]|&gt;))/i;
 
 function normalizeCompactText(value = '') {
     return String(value || '')
@@ -238,7 +249,7 @@ export function containsCustomStatusBarSourceTag(rawText = '') {
 }
 
 /**
- * Returns true if a direct child of `.mes_block` is a native SillyTavern element or ST-Purifier UI.
+ * Returns true if a direct child of `.mes` or `.mes_block` is a native SillyTavern element or ST-Purifier UI.
  * @param {Element|null|undefined} node
  * @returns {boolean}
  */
@@ -248,13 +259,18 @@ export function isNativeMessageBlockChild(node) {
         try {
             if (node.matches(NATIVE_MES_BLOCK_CHILD_SELECTOR)) return true;
         } catch {
-            // Fall through to tag/class checks on lightweight test mocks
+            // Fall through to tag/id/class checks on lightweight test mocks
         }
     }
     const tagName = String(node.tagName || '').toLowerCase();
-    if (tagName === 'textarea' || tagName === 'style' || tagName === 'script' || tagName === 'link') return true;
+    if (tagName === 'input' || tagName === 'textarea' || tagName === 'audio'
+        || tagName === 'style' || tagName === 'script' || tagName === 'link') {
+        return true;
+    }
+    const idAttr = typeof node.getAttribute === 'function' ? node.getAttribute('id') : node.id;
+    if (idAttr === 'curEditTextarea') return true;
     const className = typeof node.className === 'string' ? node.className : '';
-    if (/\b(?:ch_name|mes_reasoning_details|mes_reasoning_header|mes_reasoning|mes_text|mes_edit|mes_edit_buttons|edit_textarea|mes_bias|mes_media|mes_img_container|mes_img|mes_file_container|mes_file|mes_buttons|extraMesButtons|mes_bookmark|swipe_left|swipe_right|swipes-counter|swipeRightBlock|blai-floor-badge)\b/.test(className)) {
+    if (/\b(?:mes_block|mesAvatarWrapper|avatar|mes_select|mes_Select|ch_name|mes_reasoning_details|mes_reasoning_header|mes_reasoning|mes_text|mes_edit|mes_edit_buttons|edit_textarea|mes_edit_done|mes_edit_cancel|mes_bias|mes_media|mes_img_container|mes_img|mes_file_container|mes_file|mes_buttons|extraMesButtons|mes_bookmark|mes_timer|mes_tokens|token_count|mesIDDisplay|swipe_left|swipe_right|swipes-counter|swipeRightBlock|lastInContext|blai-floor-badge|blai-diff-btn)\b/.test(className)) {
         return true;
     }
     if (typeof node.getAttribute === 'function'
@@ -265,15 +281,171 @@ export function isNativeMessageBlockChild(node) {
 }
 
 /**
- * Lists non-native direct children of `.mes_block` (outside `.mes_text`) on a message node.
+ * Returns true if the given `.mes` node is currently in pencil edit mode (`#curEditTextarea` / `.edit_textarea`).
+ * @param {Element|null|undefined} messageNode
+ * @returns {boolean}
+ */
+export function isMessageNodeInEditMode(messageNode) {
+    if (!messageNode) return false;
+    if (typeof messageNode.querySelector === 'function') {
+        try {
+            if (messageNode.querySelector('#curEditTextarea, textarea.edit_textarea, .edit_textarea')) {
+                return true;
+            }
+        } catch {
+            // Fall through to recursive scan for lightweight mocks
+        }
+    }
+    const stack = Array.from(messageNode.children || messageNode.childNodes || []);
+    while (stack.length > 0) {
+        const cur = stack.pop();
+        if (!cur || cur.nodeType !== 1) continue;
+        const idAttr = typeof cur.getAttribute === 'function' ? cur.getAttribute('id') : cur.id;
+        const className = typeof cur.className === 'string' ? cur.className : '';
+        if (idAttr === 'curEditTextarea' || /\bedit_textarea\b/.test(className)) return true;
+        const kids = cur.children || cur.childNodes;
+        if (kids?.length) stack.push(...Array.from(kids));
+    }
+    return false;
+}
+
+/**
+ * Returns true if any message in the current chat DOM is in pencil edit mode (`#curEditTextarea`).
+ * @returns {boolean}
+ */
+export function isAnyChatMessageInEditMode() {
+    if (typeof document === 'undefined') return false;
+    if (typeof document.getElementById === 'function' && document.getElementById('curEditTextarea')) {
+        return true;
+    }
+    if (typeof document.querySelector === 'function') {
+        try {
+            if (document.querySelector('#curEditTextarea, #chat textarea.edit_textarea, #chat .edit_textarea')) {
+                return true;
+            }
+        } catch {
+            // Ignore selector errors on synthetic document mocks
+        }
+    }
+    if (typeof document.getElementById === 'function') {
+        const chatEl = document.getElementById('chat');
+        if (chatEl) return isMessageNodeInEditMode(chatEl);
+    }
+    return false;
+}
+
+function isRealIframeNode(node) {
+    return Boolean(node && node.nodeType === 1 && String(node.tagName || '').toLowerCase() === 'iframe');
+}
+
+function isMountedIframeSibling(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (isRealIframeNode(node)) return true;
+    let isThRender = false;
+    if (typeof node.matches === 'function') {
+        try {
+            isThRender = node.matches('.TH-render, [data-th-render]');
+        } catch {
+            // Fall through to class/attribute check
+        }
+    }
+    if (!isThRender) {
+        const className = typeof node.className === 'string' ? node.className : '';
+        const hasAttr = typeof node.getAttribute === 'function' && node.getAttribute('data-th-render') !== null;
+        isThRender = /\bTH-render\b/i.test(className) || hasAttr;
+    }
+    if (isThRender && typeof node.querySelector === 'function') {
+        return Boolean(node.querySelector('iframe'));
+    }
+    return false;
+}
+
+function getAdjacentElementSiblings(node) {
+    if (!node) return { prev: null, next: null };
+    if (node.previousElementSibling !== undefined || node.nextElementSibling !== undefined) {
+        return {
+            prev: node.previousElementSibling || null,
+            next: node.nextElementSibling || null,
+        };
+    }
+    const siblings = Array.from(node.parentElement?.children || node.parentNode?.children || []);
+    const idx = siblings.indexOf(node);
+    return {
+        prev: idx > 0 ? siblings[idx - 1] : null,
+        next: idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : null,
+    };
+}
+
+/**
+ * Checks whether a message node's `.mes_text` still contains an unmounted `<pre>` holding
+ * full HTML document markup (`<!doctype html` / `<html` / `<head` / `<body`) that is neither
+ * inside a `.TH-render` with a real `<iframe>` nor adjacent to a real `<iframe>`
+ * (never treating a bare `.TH-render` folding shell without `<iframe>` as already rendered).
+ * @param {Element|null|undefined} messageNode
+ * @returns {boolean}
+ */
+export function hasUnmountedHtmlDocumentPre(messageNode) {
+    const mesText = messageNode?.querySelector?.('.mes_text');
+    if (!mesText) return false;
+    const preNodes = typeof mesText.querySelectorAll === 'function'
+        ? Array.from(mesText.querySelectorAll('pre') || [])
+        : (mesText.querySelector?.('pre') ? [mesText.querySelector('pre')] : []);
+    if (preNodes.length === 0) return false;
+
+    for (const pre of preNodes) {
+        if (!pre || pre.nodeType !== 1) continue;
+        const codeNode = typeof pre.querySelector === 'function' ? pre.querySelector('code') : null;
+        const candidateText = [
+            pre.textContent || '',
+            codeNode?.textContent || '',
+            pre.innerHTML || '',
+            codeNode?.innerHTML || '',
+        ].join('\n');
+        if (!FULL_HTML_DOCUMENT_PRE_REGEX.test(candidateText)) continue;
+
+        const thContainer = typeof pre.closest === 'function'
+            ? pre.closest('.TH-render, [data-th-render]')
+            : null;
+        if (thContainer && typeof thContainer.querySelector === 'function' && thContainer.querySelector('iframe')) {
+            continue;
+        }
+
+        const { prev, next } = getAdjacentElementSiblings(pre);
+        if (isMountedIframeSibling(prev) || isMountedIframeSibling(next)) {
+            continue;
+        }
+
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Lists non-native status-bar candidate elements mounted outside `.mes_text`:
+ * both direct non-native children of `.mes` (outside `.mes_block`) and direct non-native
+ * children of `.mes_block` (outside `.mes_text`).
  * @param {Element|null|undefined} messageNode
  * @returns {Element[]}
  */
 export function getExternalMesBlockNodes(messageNode) {
-    const mesBlock = messageNode?.querySelector?.('.mes_block');
-    if (!mesBlock) return [];
-    const children = Array.from(mesBlock.children || mesBlock.childNodes || []);
-    return children.filter((child) => child && child.nodeType === 1 && !isNativeMessageBlockChild(child));
+    if (!messageNode) return [];
+    const results = [];
+    const rootChildren = Array.from(messageNode.children || messageNode.childNodes || []);
+    for (const child of rootChildren) {
+        if (child && child.nodeType === 1 && !isNativeMessageBlockChild(child)) {
+            results.push(child);
+        }
+    }
+    const mesBlock = messageNode.querySelector?.('.mes_block');
+    if (mesBlock) {
+        const blockChildren = Array.from(mesBlock.children || mesBlock.childNodes || []);
+        for (const child of blockChildren) {
+            if (child && child.nodeType === 1 && !isNativeMessageBlockChild(child) && !results.includes(child)) {
+                results.push(child);
+            }
+        }
+    }
+    return results;
 }
 
 function isElementHiddenForDisplay(node) {
@@ -294,16 +466,16 @@ function isElementHiddenForDisplay(node) {
     return false;
 }
 
-function extractVisibleText(root) {
+function extractVisibleText(root, { ignoreRootHidden = false } = {}) {
     if (!root) return '';
     if (root.nodeType === 3) return String(root.nodeValue ?? root.textContent ?? '');
     if (root.nodeType !== 1) return '';
     const tagName = String(root.tagName || '').toLowerCase();
     if (tagName === 'style' || tagName === 'script' || tagName === 'template' || tagName === 'noscript') return '';
-    if (isElementHiddenForDisplay(root)) return '';
+    if (!ignoreRootHidden && isElementHiddenForDisplay(root)) return '';
     const children = root.childNodes ? Array.from(root.childNodes) : [];
     if (children.length === 0) return String(root.textContent || '');
-    return children.map((child) => extractVisibleText(child)).join(' ');
+    return children.map((child) => extractVisibleText(child, { ignoreRootHidden: false })).join(' ');
 }
 
 function hasRichStatusBarMarker(node) {
@@ -329,7 +501,7 @@ function hasRichStatusBarMarker(node) {
 }
 
 /**
- * Checks whether a non-native `.mes_block` sibling is a frontend-rendered status bar / template card
+ * Checks whether a non-native `.mes` / `.mes_block` sibling is a frontend-rendered status bar / template card
  * corresponding to the message (rather than an unrelated third-party button/widget).
  * @param {Element|null|undefined} node
  * @param {string} [messageText='']
@@ -373,9 +545,9 @@ function removeDomNodeSafely(node) {
 }
 
 /**
- * Removes stale frontend status-bar siblings mounted directly inside `.mes_block` (outside `.mes_text`)
- * right before `hostUpdateMessageBlock` re-renders `.mes_text`, preventing orphaned copies outside the
- * edit textarea and double status-bar stacks.
+ * Removes stale frontend status-bar siblings mounted outside `.mes_text` (in `.mes_block` or `.mes`)
+ * right before a refresh path that will re-emit `CHARACTER_MESSAGE_RENDERED`, preventing orphaned copies
+ * outside `#curEditTextarea` and double status-bar stacks.
  * @param {number} index
  * @param {object|null|undefined} message
  * @returns {number} Number of stale external status-bar nodes removed.
@@ -394,10 +566,11 @@ export function pruneExternalStatusBarsBeforeRefresh(index, message) {
 }
 
 /**
- * Reconciles unmistakable duplicate status-bar renders after host refresh settles:
- * 1) If a visible external `.mes_block` sibling duplicates an identical visible card inside `.mes_text`,
- *    removes the orphaned external sibling so only the `.mes_text` copy remains (and edit mode stays clean).
- * 2) If multiple identical visible external status-bar siblings were stacked directly inside `.mes_block`,
+ * Reconciles unmistakable duplicate status-bar renders after host refresh or during pencil edit mode (`#curEditTextarea`):
+ * 1) If a visible external `.mes` / `.mes_block` sibling duplicates an identical card inside `.mes_text`
+ *    (even while `.mes_text` itself is temporarily hidden by `#curEditTextarea` edit mode), removes the
+ *    orphaned external sibling so only the `.mes_text` copy remains and edit mode stays clean.
+ * 2) If multiple identical visible external status-bar siblings were stacked outside `.mes_text` / `.mes_block`,
  *    keeps only the latest one.
  * @param {number} index
  * @param {object|null|undefined} message
@@ -411,8 +584,13 @@ export function reconcileDuplicateStatusBarsInMessage(index, message) {
     const externalNodes = getExternalMesBlockNodes(messageNode);
     if (externalNodes.length === 0) return 0;
 
-    const visibleMesText = normalizeCompactText(extractVisibleText(mesText));
-    const mesTextHasVisibleRichCard = Boolean(mesText && !isElementHiddenForDisplay(mesText) && hasRichStatusBarMarker(mesText));
+    const inEditMode = isMessageNodeInEditMode(messageNode);
+    const visibleMesText = normalizeCompactText(extractVisibleText(mesText, { ignoreRootHidden: inEditMode }));
+    const mesTextHasVisibleRichCard = Boolean(
+        mesText
+        && (inEditMode || !isElementHiddenForDisplay(mesText))
+        && hasRichStatusBarMarker(mesText),
+    );
     const payloads = extractCustomXmlBlockPayloads(messageText);
 
     let removed = 0;
@@ -455,7 +633,7 @@ export function reconcileDuplicateStatusBarsInMessage(index, message) {
         survivingExternal.push(extNode);
     }
 
-    // Deduplicate identical visible siblings stacked directly inside .mes_block (keep latest)
+    // Deduplicate identical visible siblings stacked outside .mes_text / .mes_block (keep latest)
     const seenBySignature = new Map();
     for (const extNode of survivingExternal) {
         if (isElementHiddenForDisplay(extNode)) continue;
