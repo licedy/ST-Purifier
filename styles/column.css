@@ -72,10 +72,6 @@
     margin: 0 !important;
     padding: 18px 0 !important;
     box-sizing: border-box !important;
-    overflow-y: scroll !important;
-    scrollbar-width: auto !important;
-    scrollbar-color: auto !important;
-    scrollbar-gutter: stable;
 }
 #blai-purifier-popup.blai-app-shell .page-panel > * {
     width: min(calc(100% - 40px), 1440px) !important;
@@ -83,23 +79,31 @@
     margin-inline: auto !important;
     box-sizing: border-box;
 }
-#blai-purifier-popup.blai-app-shell .page-panel::-webkit-scrollbar {
-    display: block !important;
-    width: 14px !important;
-}
-#blai-purifier-popup.blai-app-shell .page-panel::-webkit-scrollbar-track {
-    background: var(--bg-surface) !important;
-    border-left: 1px solid var(--border-color);
-}
-#blai-purifier-popup.blai-app-shell .page-panel::-webkit-scrollbar-thumb {
-    background: var(--accent-color) !important;
-    border: 3px solid var(--bg-surface);
-    border-radius: 999px;
-    min-height: 36px;
-    background-clip: padding-box !important;
-}
-#blai-purifier-popup.blai-app-shell .page-panel::-webkit-scrollbar-thumb:hover {
-    border-width: 2px;
+@media (min-width: 681px) {
+    #blai-purifier-popup.blai-app-shell .page-panel {
+        overflow-y: scroll !important;
+        scrollbar-width: auto !important;
+        scrollbar-color: auto !important;
+        scrollbar-gutter: stable;
+    }
+    #blai-purifier-popup.blai-app-shell .page-panel::-webkit-scrollbar {
+        display: block !important;
+        width: 14px !important;
+    }
+    #blai-purifier-popup.blai-app-shell .page-panel::-webkit-scrollbar-track {
+        background: var(--bg-surface) !important;
+        border-left: 1px solid var(--border-color);
+    }
+    #blai-purifier-popup.blai-app-shell .page-panel::-webkit-scrollbar-thumb {
+        background: var(--accent-color) !important;
+        border: 3px solid var(--bg-surface);
+        border-radius: 999px;
+        min-height: 36px;
+        background-clip: padding-box !important;
+    }
+    #blai-purifier-popup.blai-app-shell .page-panel::-webkit-scrollbar-thumb:hover {
+        border-width: 2px;
+    }
 }
 @media (max-width: 600px) {
 #blai-purifier-popup.blai-app-shell .page-panel {

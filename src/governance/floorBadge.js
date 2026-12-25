@@ -252,7 +252,7 @@ function renderRuleHitRow(index, hit) {
         : `<span class="blai-floor-hit-meta">${escapeHtml(metaCaption)}${isManual ? ' · 手改' : ''}</span>`;
 
     const swapBtn = canSwap
-        ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-swap" data-index="${index}" data-fingerprint="${fp}" title="切换下一个候选词">↻ 换词</button>`
+        ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-swap" data-index="${index}" data-fingerprint="${fp}" title="切换下一个候选词">换词</button>`
         : '';
     const sentenceBtn = sentencePreviewHtml
         ? `<button type="button" class="blai-floor-hit-btn blai-floor-hit-sentence" data-index="${index}" data-fingerprint="${fp}" aria-expanded="false" title="查看改前与改后的完整句子">全句</button>`

@@ -82,52 +82,63 @@
 }
 
 .blai-diff-legend {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    padding: 9px 16px;
-    border-bottom: 1px solid var(--border-color);
-    color: var(--text-secondary);
-    font-size: calc(12px * var(--blai-ui-font-scale, 1));
+    flex: 0 0 auto !important;
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 6px 14px !important;
+    padding: 8px 16px !important;
+    min-height: 32px !important;
+    box-sizing: border-box !important;
+    border-bottom: 1px solid var(--border-color) !important;
+    background: color-mix(in srgb, var(--bg-base) 55%, var(--bg-surface)) !important;
+    color: var(--text-secondary) !important;
+    font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.4 !important;
 }
 
 .blai-diff-legend-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
 }
 
 .blai-diff-legend-item i {
-    width: 9px;
-    height: 9px;
-    border-radius: 999px;
-    background: var(--text-secondary);
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 999px !important;
+    flex-shrink: 0 !important;
+    background: var(--text-secondary) !important;
 }
 
 .blai-diff-legend-item[data-source="program"] {
-    color: var(--blai-diff-source-program-color);
+    color: var(--blai-diff-source-program-color) !important;
 }
 
 .blai-diff-legend-item[data-source="ai"] {
-    color: var(--blai-diff-source-ai-color);
+    color: var(--blai-diff-source-ai-color) !important;
 }
 
 .blai-diff-legend-item[data-source="manual"] {
-    color: var(--blai-diff-source-manual-color);
+    color: var(--blai-diff-source-manual-color) !important;
+}
+
+.blai-diff-legend-item[data-source="unchanged"] {
+    color: color-mix(in srgb, var(--text-main) 28%, #d99726) !important;
 }
 
 .blai-diff-legend-item[data-source="program"] i {
-    background: var(--blai-diff-source-program-color);
+    background: var(--blai-diff-source-program-color) !important;
 }
 
 .blai-diff-legend-item[data-source="ai"] i {
-    background: var(--blai-diff-source-ai-color);
+    background: var(--blai-diff-source-ai-color) !important;
 }
 
 .blai-diff-legend-item[data-source="manual"] i {
-    background: var(--blai-diff-source-manual-color);
+    background: var(--blai-diff-source-manual-color) !important;
 }
 
 .blai-diff-header-actions {
@@ -563,10 +574,10 @@
 }
 
 .blai-diff-radar-bar {
-    margin: 0 0 12px !important;
-    border: 1px solid color-mix(in srgb, var(--accent-color) 32%, var(--border-color)) !important;
+    margin: 0 0 10px !important;
+    border: 1px solid color-mix(in srgb, var(--border-color) 92%, transparent) !important;
     border-radius: 10px !important;
-    background: color-mix(in srgb, var(--accent-color) 7%, var(--bg-surface)) !important;
+    background: color-mix(in srgb, var(--bg-base) 68%, var(--bg-surface)) !important;
     overflow: hidden !important;
 }
 
@@ -574,40 +585,53 @@
     display: flex !important;
     align-items: center !important;
     flex-wrap: wrap !important;
-    gap: 6px 10px !important;
-    padding: 9px 12px !important;
+    gap: 6px 8px !important;
+    padding: 8px 11px !important;
     cursor: pointer !important;
     color: var(--text-main) !important;
-    font-size: calc(13px * var(--blai-ui-font-scale, 1)) !important;
-    font-weight: 600 !important;
+    font-size: calc(12.5px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 640 !important;
     list-style: none !important;
+    user-select: none !important;
 }
 
 .blai-diff-radar-summary::-webkit-details-marker {
     display: none !important;
 }
 
-.blai-diff-radar-summary-meta {
-    font-weight: 400 !important;
+.blai-diff-radar-summary::after {
+    content: "▾" !important;
+    margin-left: auto !important;
     color: var(--text-secondary) !important;
     font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1 !important;
+    transition: transform 0.16s ease !important;
+}
+
+.blai-diff-radar-bar:not([open]) .blai-diff-radar-summary::after {
+    transform: rotate(-90deg) !important;
+}
+
+.blai-diff-radar-summary-meta {
+    font-weight: 450 !important;
+    color: var(--text-secondary) !important;
+    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
 }
 
 .blai-diff-radar-list {
     display: flex !important;
     flex-direction: column !important;
-    gap: 6px !important;
-    padding: 0 12px 10px !important;
+    gap: 8px !important;
+    padding: 6px 10px 8px !important;
     border-top: 1px solid color-mix(in srgb, var(--border-color) 75%, transparent) !important;
-    margin-top: 2px !important;
-    padding-top: 8px !important;
+    margin-top: 0 !important;
 }
 
 .blai-diff-radar-item {
     display: flex !important;
     flex-direction: column !important;
     gap: 3px !important;
-    padding: 6px 8px !important;
+    padding: 5px 7px !important;
     border-radius: 6px !important;
     background: var(--bg-surface) !important;
     border: 1px solid var(--border-color) !important;
@@ -626,23 +650,24 @@
 .blai-diff-radar-tag {
     display: inline-flex !important;
     align-items: center !important;
-    padding: 1px 6px !important;
+    padding: 1px 5px !important;
     border-radius: 4px !important;
-    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
-    background: color-mix(in srgb, var(--accent-color) 15%, transparent) !important;
+    font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
+    background: color-mix(in srgb, var(--accent-color) 16%, transparent) !important;
     color: var(--accent-color) !important;
+    flex-shrink: 0 !important;
 }
 
 .blai-diff-radar-snippet {
     font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
-    color: var(--text-secondary) !important;
-    line-height: 1.5 !important;
+    color: var(--text-main) !important;
+    line-height: 1.4 !important;
     word-break: break-word !important;
 }
 
 .blai-diff-radar-tag-cross {
     background: color-mix(in srgb, #d97706 16%, transparent) !important;
-    color: #b45309 !important;
+    color: color-mix(in srgb, var(--text-main) 18%, #e59020) !important;
 }
 
 .blai-diff-radar-ignore,
@@ -654,16 +679,21 @@
 .blai-floor-toggle-revert,
 .blai-floor-hit-btn {
     appearance: none !important;
-    border: 1px solid color-mix(in srgb, currentColor 20%, transparent) !important;
+    -webkit-appearance: none !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    border: 1px solid color-mix(in srgb, currentColor 22%, transparent) !important;
     background: transparent !important;
     color: inherit !important;
-    border-radius: 6px !important;
-    padding: 3px 9px !important;
-    font-size: calc(11.5px * var(--blai-ui-font-scale, 1)) !important;
-    line-height: 1.4 !important;
+    border-radius: 5px !important;
+    padding: 2px 7px !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.35 !important;
     cursor: pointer !important;
     white-space: nowrap !important;
     flex-shrink: 0 !important;
+    box-shadow: none !important;
     transition: background-color 0.15s ease, border-color 0.15s ease !important;
 }
 
@@ -732,68 +762,90 @@
 .blai-diff-radar-group {
     display: flex !important;
     flex-direction: column !important;
-    gap: 4px !important;
-    padding-top: 4px !important;
+    gap: 0 !important;
+    padding-top: 2px !important;
 }
 
 .blai-diff-radar-group + .blai-diff-radar-group {
-    border-top: 1px solid color-mix(in srgb, var(--border-color, #d4d4d8) 65%, transparent) !important;
-    padding-top: 8px !important;
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 70%, transparent) !important;
+    padding-top: 7px !important;
 }
 
 .blai-diff-radar-group-head {
     font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
     font-weight: 700 !important;
     color: var(--text-secondary) !important;
+    padding: 0 2px 5px !important;
+    letter-spacing: 0.01em !important;
 }
 
 .blai-diff-radar-group-head.is-cross {
-    color: #b45309 !important;
+    color: color-mix(in srgb, var(--text-main) 18%, #e59020) !important;
 }
 
 .blai-diff-radar-row {
-    display: flex !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
     align-items: center !important;
-    justify-content: space-between !important;
     gap: 8px !important;
-    padding: 5px 8px !important;
-    border-radius: 6px !important;
-    background: var(--bg-color, rgba(255, 255, 255, 0.5)) !important;
-    border: 1px solid color-mix(in srgb, var(--border-color, #d4d4d8) 70%, transparent) !important;
+    padding: 5px 4px !important;
+    min-height: 28px !important;
+    border: 0 !important;
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 48%, transparent) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    color: var(--text-main) !important;
+}
+
+.blai-diff-radar-row:hover {
+    background: color-mix(in srgb, var(--text-main) 4%, transparent) !important;
 }
 
 .blai-diff-radar-row-main {
     display: flex !important;
     align-items: baseline !important;
     flex-wrap: wrap !important;
-    gap: 6px !important;
+    gap: 3px 6px !important;
     min-width: 0 !important;
-    flex: 1 1 auto !important;
     font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.4 !important;
 }
 
 .blai-diff-radar-phrase {
     color: var(--text-main) !important;
-    font-weight: 600 !important;
+    font-weight: 560 !important;
     word-break: break-word !important;
 }
 
 .blai-diff-radar-rule {
-    color: var(--text-main) !important;
+    color: var(--text-secondary) !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
     font-weight: 600 !important;
     flex-shrink: 0 !important;
 }
 
 .blai-diff-radar-ref {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
-    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
-    color: #b45309 !important;
-    opacity: 0.9 !important;
+    font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 600 !important;
+    color: color-mix(in srgb, var(--text-main) 18%, #e59020) !important;
     flex-shrink: 0 !important;
 }
 
 .blai-diff-radar-ignore {
-    margin-left: auto !important;
+    margin: 0 !important;
+    min-height: 22px !important;
+    height: 22px !important;
+    padding: 0 8px !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    color: var(--text-secondary) !important;
+    border: 1px solid color-mix(in srgb, var(--border-color) 92%, transparent) !important;
+    background: color-mix(in srgb, var(--bg-surface) 75%, transparent) !important;
+    border-radius: 5px !important;
 }
 
 .blai-diff-radar-ignore:hover,
@@ -956,55 +1008,66 @@
 .blai-floor-badge-list {
     display: flex !important;
     flex-direction: column !important;
-    gap: 5px !important;
+    gap: 4px !important;
 }
 
 .blai-floor-hit-row {
-    display: flex !important;
-    flex-wrap: wrap !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
     align-items: center !important;
-    justify-content: space-between !important;
-    gap: 5px 8px !important;
+    column-gap: 8px !important;
+    row-gap: 4px !important;
     padding: 6px 8px !important;
     border-radius: 6px !important;
-    border: 1px solid color-mix(in srgb, currentColor 10%, transparent) !important;
-    background: color-mix(in srgb, currentColor 2%, transparent) !important;
+    border: 1px solid color-mix(in srgb, currentColor 11%, transparent) !important;
+    background: color-mix(in srgb, currentColor 2.5%, transparent) !important;
     box-sizing: border-box !important;
     max-width: 100% !important;
     overflow: hidden !important;
 }
 
 .blai-floor-hit-row.is-ignored {
-    opacity: 0.64 !important;
+    opacity: 0.62 !important;
 }
 
 .blai-floor-hit-main {
     display: flex !important;
     flex-direction: column !important;
-    gap: 2px !important;
+    gap: 1px !important;
     min-width: 0 !important;
-    flex: 1 1 180px !important;
 }
 
 .blai-floor-hit-meta {
-    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
-    opacity: 0.72 !important;
+    font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.3 !important;
+    opacity: 0.66 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
 }
 
 button.blai-floor-jump-rule {
     appearance: none !important;
+    min-height: 0 !important;
+    height: auto !important;
     border: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
     background: transparent !important;
     color: inherit !important;
     font: inherit !important;
-    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
-    font-weight: 600 !important;
+    font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
+    font-weight: 560 !important;
+    line-height: 1.3 !important;
     text-align: left !important;
     cursor: pointer !important;
     align-self: flex-start !important;
-    text-decoration: underline dotted color-mix(in srgb, currentColor 42%, transparent) !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    text-decoration: underline dotted color-mix(in srgb, currentColor 38%, transparent) !important;
     text-underline-offset: 2px !important;
 }
 
@@ -1018,8 +1081,9 @@ button.blai-floor-jump-rule:hover {
     display: flex !important;
     align-items: baseline !important;
     flex-wrap: wrap !important;
-    gap: 5px !important;
+    gap: 4px !important;
     font-size: calc(12px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1.35 !important;
     word-break: break-word !important;
 }
 
@@ -1029,7 +1093,7 @@ button.blai-floor-jump-rule:hover {
 }
 
 .blai-floor-hit-arrow {
-    opacity: 0.5 !important;
+    opacity: 0.45 !important;
 }
 
 .blai-floor-hit-after {
@@ -1039,16 +1103,27 @@ button.blai-floor-jump-rule:hover {
 
 .blai-floor-hit-after.is-deleted {
     font-weight: 500 !important;
-    opacity: 0.75 !important;
+    opacity: 0.72 !important;
 }
 
 .blai-floor-hit-actions {
     display: inline-flex !important;
-    flex-wrap: wrap !important;
+    flex-wrap: nowrap !important;
     align-items: center !important;
     gap: 4px !important;
     flex-shrink: 0 !important;
-    max-width: 100% !important;
+    justify-self: end !important;
+}
+
+.blai-floor-hit-btn {
+    min-height: 24px !important;
+    height: 24px !important;
+    padding: 0 7px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+    line-height: 1 !important;
 }
 
 .blai-floor-hit-sentence.is-active {
@@ -1058,12 +1133,12 @@ button.blai-floor-jump-rule:hover {
 }
 
 .blai-floor-sentence-box {
-    flex: 1 0 100% !important;
+    grid-column: 1 / -1 !important;
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
     box-sizing: border-box !important;
-    margin-top: 4px !important;
+    margin-top: 2px !important;
     padding: 6px 8px !important;
     border-radius: 6px !important;
     border: 1px dashed color-mix(in srgb, currentColor 16%, transparent) !important;
@@ -1138,7 +1213,7 @@ button.blai-floor-jump-rule:hover {
 }
 
 .blai-floor-inline-editor {
-    flex: 1 0 100% !important;
+    grid-column: 1 / -1 !important;
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
@@ -1147,7 +1222,7 @@ button.blai-floor-jump-rule:hover {
     grid-template-columns: minmax(0, 1fr) auto auto !important;
     align-items: center !important;
     gap: 5px !important;
-    margin-top: 5px !important;
+    margin-top: 3px !important;
 }
 
 .blai-floor-inline-editor > button {

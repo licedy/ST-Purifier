@@ -1048,6 +1048,23 @@ test('v1.4.5: Streaming status-bar double-render guards & mobile modal checkbox 
     assert.match(responsiveCss, /appearance:\s*none\s*!important/);
 });
 
+test('v1.4.6: Floor hit inline grid, diff legend & smart monitor contrast, mobile swipe toolbar, and zero-scrollbar isolation', () => {
+    const diffCss = readFileSync(new URL('../styles/diff.css', import.meta.url), 'utf8');
+    const columnCss = readFileSync(new URL('../styles/column.css', import.meta.url), 'utf8');
+    const responsiveCss = readFileSync(new URL('../styles/responsive.css', import.meta.url), 'utf8');
+
+    // 1. Floor hit cards use 2-column horizontal grid so words and action buttons sit on the same row
+    assert.match(diffCss, /\.blai-floor-hit-row\s*\{[\s\S]*?display:\s*grid\s*!important;[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s*!important;/);
+    // 2. Smart monitor rows never use the broken nonexistent --bg-color white fallback
+    assert.doesNotMatch(diffCss, /--bg-color/);
+    // 3. Diff legend never collapses vertically inside flex modal card
+    assert.match(diffCss, /\.blai-diff-legend\s*\{[\s\S]*?flex:\s*0\s+0\s+auto\s*!important;/);
+    // 4. Desktop page-panel scrollbar rules in column.css are strictly gated behind @media (min-width: 681px)
+    assert.match(columnCss, /@media\s*\(min-width:\s*681px\)\s*\{[\s\S]*?#blai-purifier-popup\.blai-app-shell\s+\.page-panel::-webkit-scrollbar/);
+    // 5. Mobile home toolbar uses single-row horizontal swipe instead of ugly 2-line wrap
+    assert.match(responsiveCss, /#blai-purifier-popup\s+\.blai-home-toolbar-actions,[\s\S]*?flex-wrap:\s*nowrap\s*!important;[\s\S]*?overflow-x:\s*auto\s*!important;/);
+});
+
 
 
 

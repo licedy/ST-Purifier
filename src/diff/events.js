@@ -456,7 +456,7 @@ export function bindDiffEvents() {
         renderedSnapshot = null;
         const msg = getDiffMessageByIndex(index);
         if (!msg) { closeDiffModal(); return; }
-        $('#blai-diff-modal .blai-diff-title-text').text(`#${index} 楼 · 净化前文透视`);
+        $('#blai-diff-modal .blai-diff-title-text').text(`#${index} 楼 · 净化透视`);
         const settings = extension_settings[extensionName];
         const meta = getMessageDiffMeta(msg);
         const mode = settings.diffViewMode || 'snippet';

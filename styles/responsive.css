@@ -180,6 +180,7 @@
 @media (max-width: 680px) {
     /* 1. Zero Scrollbars Everywhere on Mobile */
     #blai-purifier-popup,
+    #blai-purifier-popup.blai-app-shell .page-panel,
     #blai-purifier-popup *,
     #blai-diff-modal,
     #blai-diff-modal *,
@@ -204,6 +205,7 @@
     }
 
     #blai-purifier-popup::-webkit-scrollbar,
+    #blai-purifier-popup.blai-app-shell .page-panel::-webkit-scrollbar,
     #blai-purifier-popup *::-webkit-scrollbar,
     #blai-diff-modal::-webkit-scrollbar,
     #blai-diff-modal *::-webkit-scrollbar,
@@ -462,17 +464,27 @@
         gap: 6px !important;
     }
 
-    #blai-purifier-popup .blai-home-toolbar-actions {
+    #blai-purifier-popup .blai-home-toolbar-actions,
+    #blai-purifier-popup .blai-home-batch-actions {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
         justify-content: flex-start !important;
-        gap: 4px !important;
+        gap: 5px !important;
+        padding-bottom: 1px !important;
+        max-width: 100% !important;
     }
 
-    #blai-purifier-popup .blai-home-toolbar-button {
+    #blai-purifier-popup .blai-home-toolbar-button,
+    #blai-purifier-popup .blai-home-batch-actions button {
+        flex: 0 0 auto !important;
+        white-space: nowrap !important;
         min-height: 28px !important;
-        padding: 0 7px !important;
+        padding: 0 8px !important;
         gap: 4px !important;
-        border-radius: 6px !important;
-        font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
+        border-radius: 7px !important;
+        font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
     }
 
     #blai-purifier-popup .blai-wb-search-input {
@@ -860,11 +872,14 @@
     }
 
     #blai-diff-modal .blai-diff-legend {
-        flex-wrap: nowrap !important;
-        overflow-x: auto !important;
-        gap: 10px !important;
-        padding: 5px 10px !important;
-        font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
+        flex: 0 0 auto !important;
+        flex-wrap: wrap !important;
+        overflow: visible !important;
+        gap: 5px 10px !important;
+        padding: 7px 10px !important;
+        min-height: 30px !important;
+        font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+        line-height: 1.35 !important;
     }
 
     #blai-diff-modal .blai-diff-modal-content {
@@ -914,10 +929,21 @@
         font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
     }
 
+    .blai-floor-hit-row {
+        padding: 5px 7px !important;
+        column-gap: 6px !important;
+    }
+
+    .blai-floor-hit-actions {
+        gap: 3px !important;
+    }
+
     .blai-floor-hit-btn {
-        padding: 3px 7px !important;
+        min-height: 22px !important;
+        height: 22px !important;
+        padding: 0 6px !important;
         margin: 0 !important;
-        font-size: calc(11px * var(--blai-ui-font-scale, 1)) !important;
+        font-size: calc(10.5px * var(--blai-ui-font-scale, 1)) !important;
     }
 }
 
