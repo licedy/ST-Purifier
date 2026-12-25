@@ -4,6 +4,18 @@
 
 ---
 
+## [1.4.7] - 2026-12-25
+
+### 彻底修复 `newspaper` 等前端状态栏双渲染及点开编辑框仍残留外侧副本的问题
+* **根因定位**：部分前端状态栏/美化脚本会在渲染时将 `<newspaper>` 等状态栏卡片挂载到 `.mes_block` 内、`.mes_text` 之前；而流式中途二次覆写，或流式收尾 / 自动 AI 润色 / 楼层操作调用宿主 `updateMessageBlock` 仅重写 `.mes_text` 时，原先已挂载在 `.mes_block` 里的第一份卡片不会被清除，导致 `.mes_text` 内又生成第二份卡片（点开铅笔编辑时宿主仅隐藏/清空 `.mes_text`，因此外侧第一份仍留在编辑框上方，只有翻页重建 DOM 才会恢复）。
+* **流式中途防重绘加固（`src/dom/streaming.js`、`src/dom/message.js`）**：
+  * 新增 `containsCustomStatusBarSourceTag`，在流式逐帧净化渲染前即识别 `<newspaper>` 等自定义 XML 状态栏标签（即使尚未闭合，同时放行 `<think>` / `<content>` 等纯正文/思考包裹标签），并扩展检测转义 HTML 模板代码块与 `.mes_block` 内已提前挂载在 `.mes_text` 之前的外挂卡片，直接跳过流式中途二次覆写。
+* **刷新前外挂清理 + 防重发事件 + 收敛去重（`src/chat/display.js`、`src/dom/message.js`）**：
+  * 每次调用 `hostUpdateMessageBlock` 前执行 `pruneExternalStatusBarsBeforeRefresh`，基于显式前端渲染标记与自定义 XML 载荷分段特征精准清理 `.mes_block` 内旧外挂状态栏残留（严格白名单保护 `.ch_name` / `.mes_reasoning_details` / `.mes_text` / `.blai-floor-badge` 等原生节点与第三方无关按钮）。
+  * `scheduleRenderedEvent` 在补发 `CHARACTER_MESSAGE_RENDERED` 前检查是否已由宿主 `MutationObserver` 重绘外挂卡片，避免双触发；并在刷新同步期及收敛窗口（`80ms / 260ms / 520ms`）运行 `reconcileDuplicateStatusBarsInMessage`，仅当 `.mes_block` 外挂卡片与 `.mes_text` 内存在可见重复或 `.mes_block` 堆叠多份同款卡片时清除孤立副本（完整保留「外挂单份显示 + 内层 `display: none`」的健康主题形态）。
+
+---
+
 ## [1.4.6] - 2026-12-24
 
 ### 楼层处置单行重构、透视弹窗图例与智能监控对比度/紧凑度重制、手机端零滚动条与单行横滑工具栏

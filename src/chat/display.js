@@ -5,7 +5,15 @@
 import { getAppContext } from '../host/appContext.js';
 import { logger } from '../log.js';
 import { ensureMessageDiffButton } from '../diff/view.js';
-import { beginAtomicMessageDisplaySwap, getMessageDomNode } from '../dom/message.js';
+import {
+    beginAtomicMessageDisplaySwap,
+    containsCustomStatusBarSourceTag,
+    getExternalMesBlockNodes,
+    getMessageDomNode,
+    isLikelyExternalStatusBarNode,
+    pruneExternalStatusBarsBeforeRefresh,
+    reconcileDuplicateStatusBarsInMessage,
+} from '../dom/message.js';
 import { getSillyTavernContextSnapshot } from '../host/context.js';
 import { isBaiBaiToolkitInstalled } from '../integrations/baiBai.js';
 import { isLoreFrameInstalled } from '../integrations/loreFrame.js';
@@ -35,7 +43,7 @@ function reloadChatAsDisplayFallback(context, index) {
 function looksLikeTemplateRenderedContent(index, message) {
     const text = String(message?.extra?.display_text ?? message?.mes ?? '');
     const templateLikePattern = /```(?:html|xml|svg)?[\s\S]*?<\/(?:html|body|script|div)>|<\/(?:html|body|script)>|<html[\s>]|<body[\s>]|<script[\s>]|<novel_header[\s>]|<\/novel_header>|<content[\s>]|<\/content>|novel-tags-container/i;
-    if (templateLikePattern.test(text)) return true;
+    if (templateLikePattern.test(text) || containsCustomStatusBarSourceTag(text)) return true;
 
     const messageNode = getMessageDomNode(index);
     const codeText = messageNode?.querySelector?.('.mes_text pre code')?.textContent || '';
@@ -54,7 +62,14 @@ function usesManagedTauriTavernChatSurface() {
     }
 }
 
-function scheduleRenderedEvent(index, message, context) {
+function hasMountedExternalStatusBar(index, message) {
+    const messageNode = getMessageDomNode(index);
+    if (!messageNode) return false;
+    const messageText = String(message?.extra?.display_text ?? message?.mes ?? '');
+    return getExternalMesBlockNodes(messageNode).some((node) => isLikelyExternalStatusBarNode(node, messageText));
+}
+
+function scheduleRenderedEvent(index, message, context, options = {}) {
     const appContext = getAppContext();
     const eventSource = context.eventSource || appContext.eventSource;
     const eventTypes = context.eventTypes || context.event_types || appContext.event_types;
@@ -67,10 +82,18 @@ function scheduleRenderedEvent(index, message, context) {
 
     return new Promise((resolve) => {
         const emitEvent = () => {
+            if (options.skipIfExternalStatusBarMounted === true && hasMountedExternalStatusBar(index, message)) {
+                reconcileDuplicateStatusBarsInMessage(index, message);
+                resolve();
+                return;
+            }
             Promise.resolve()
                 .then(() => eventSource.emit(eventType, index))
                 .catch((e) => logger.warn(`补发消息渲染事件失败 index=${index}`, e))
-                .finally(resolve);
+                .finally(() => {
+                    reconcileDuplicateStatusBarsInMessage(index, message);
+                    resolve();
+                });
         };
 
         if (typeof globalThis.requestAnimationFrame === 'function') {
@@ -108,12 +131,15 @@ function scheduleMessageUpdatedEvent(index, context) {
     });
 }
 
-function releaseAtomicMessageDisplayAfterRender(index, atomicSwap, pendingEvents = []) {
+function releaseAtomicMessageDisplayAfterRender(index, message, atomicSwap, pendingEvents = []) {
     if (!atomicSwap) return;
     Promise.allSettled(pendingEvents).then(() => {
         const release = () => {
             const messageNode = getMessageDomNode(index);
-            if (messageNode) ensureMessageDiffButton(index, messageNode);
+            if (messageNode) {
+                reconcileDuplicateStatusBarsInMessage(index, message);
+                ensureMessageDiffButton(index, messageNode);
+            }
             atomicSwap.release();
         };
         if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(release);
@@ -122,18 +148,23 @@ function releaseAtomicMessageDisplayAfterRender(index, atomicSwap, pendingEvents
     });
 }
 
-function schedulePostRefreshDomSettle(index) {
+function schedulePostRefreshDomSettle(index, message, options = {}) {
     if (!getMessageDomNode(index)) return;
     const existingTimers = postRefreshDomSettleTimers.get(index);
     if (Array.isArray(existingTimers)) existingTimers.forEach((timer) => clearTimeout(timer));
 
-    const delays = [120, 450];
+    const delays = options.reconcileStatusBars === true ? [80, 260, 520] : [120, 450];
     const timers = delays.map((delay) => {
         return setTimeout(() => {
             const messageNode = getMessageDomNode(index);
             if (!messageNode) return;
             try {
-                ensureMessageDiffButton(index, messageNode);
+                if (options.reconcileStatusBars === true) {
+                    reconcileDuplicateStatusBarsInMessage(index, message);
+                }
+                if (options.ensureDiffButton !== false) {
+                    ensureMessageDiffButton(index, messageNode);
+                }
             } catch (error) {
                 logger.warn(`宿主刷新后 DOM 收敛失败 index=${index}`, error);
             }
@@ -171,29 +202,40 @@ export function refreshMessageDisplay(index, options = {}) {
     if (typeof hostUpdateMessageBlock === 'function') {
         const atomicSwap = options.atomicSwap || (options.atomic === true ? beginAtomicMessageDisplaySwap(index) : null);
         try {
+            const removedExternalCards = pruneExternalStatusBarsBeforeRefresh(index, message);
             hostUpdateMessageBlock(index, message);
+            reconcileDuplicateStatusBarsInMessage(index, message);
+
             const isBaiBaiInstalled = isBaiBaiToolkitInstalled();
             const suppressRenderedEvents = options.emitRenderedEvent === false;
+            const isTemplateMessage = removedExternalCards > 0 || looksLikeTemplateRenderedContent(index, message);
             const shouldEmitRenderedEvent = !suppressRenderedEvents && (
                 options.emitRenderedEvent === true
                 || (options.emitRenderedEvent === 'auto'
                     && !usesManagedTauriTavernChatSurface()
-                    && looksLikeTemplateRenderedContent(index, message))
+                    && isTemplateMessage)
             );
             const shouldNotifyRenderedEvent = !suppressRenderedEvents && (shouldEmitRenderedEvent || isBaiBaiInstalled);
             const needsHostSettle = isTauriTavernHost() || isBaiBaiInstalled;
+            const needsStatusBarSettle = removedExternalCards > 0 || isTemplateMessage;
             const shouldEmitMessageUpdatedEvent = !suppressRenderedEvents
                 && isLoreFrameInstalled()
                 && !shouldNotifyRenderedEvent;
             const pendingEvents = [];
-            if (shouldNotifyRenderedEvent) pendingEvents.push(scheduleRenderedEvent(index, message, stContext));
-            else if (shouldEmitMessageUpdatedEvent) {
+            if (shouldNotifyRenderedEvent) {
+                pendingEvents.push(scheduleRenderedEvent(index, message, stContext, {
+                    skipIfExternalStatusBarMounted: removedExternalCards > 0,
+                }));
+            } else if (shouldEmitMessageUpdatedEvent) {
                 pendingEvents.push(scheduleMessageUpdatedEvent(index, stContext));
             }
-            if (needsHostSettle && options.atomic !== true) {
-                schedulePostRefreshDomSettle(index);
+            if ((needsHostSettle && options.atomic !== true) || needsStatusBarSettle) {
+                schedulePostRefreshDomSettle(index, message, {
+                    reconcileStatusBars: needsStatusBarSettle,
+                    ensureDiffButton: needsHostSettle && options.atomic !== true,
+                });
             }
-            releaseAtomicMessageDisplayAfterRender(index, atomicSwap, pendingEvents);
+            releaseAtomicMessageDisplayAfterRender(index, message, atomicSwap, pendingEvents);
             return true;
         } catch (e) {
             atomicSwap?.release();

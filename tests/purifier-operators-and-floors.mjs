@@ -41,6 +41,11 @@ import {
     toggleFloorRevertAtIndex,
 } from '../src/chat/cleanse.js';
 import { refreshMessageDisplay } from '../src/chat/display.js';
+import {
+    containsCustomStatusBarSourceTag,
+    pruneExternalStatusBarsBeforeRefresh,
+    reconcileDuplicateStatusBarsInMessage,
+} from '../src/dom/message.js';
 import { containsRichTemplateMarkup, hasMountedRichStatusBarDom } from '../src/dom/streaming.js';
 
 const baseScopeSettings = {
@@ -1064,6 +1069,197 @@ test('v1.4.6: Floor hit inline grid, diff legend & smart monitor contrast, mobil
     // 5. Mobile home toolbar uses single-row horizontal swipe instead of ugly 2-line wrap
     assert.match(responsiveCss, /#blai-purifier-popup\s+\.blai-home-toolbar-actions,[\s\S]*?flex-wrap:\s*nowrap\s*!important;[\s\S]*?overflow-x:\s*auto\s*!important;/);
 });
+
+test('v1.4.7: Prevent newspaper/custom status-bar double render and orphaned .mes_block copy outside edit box', async () => {
+    const newspaperMes = '<newspaper>\n07:42|2018.12.14|FRIDAY|南京·陵园路·公务车|阴冷/1°C|千重相思|有些话唱出来轻，听进去才知道重。|宁缺|71\n</newspaper>\n\n车窗外下着细雨，正文继续推进。';
+
+    // 1. Custom status-bar source tag detection catches <newspaper> (even mid-stream unclosed),
+    //    while keeping normal prose/reasoning wrappers (<think>, <content>) eligible for live streaming
+    assert.equal(containsCustomStatusBarSourceTag(newspaperMes), true);
+    assert.equal(containsCustomStatusBarSourceTag('<newspaper>\n07:42|2018.12.14'), true);
+    assert.equal(containsCustomStatusBarSourceTag('<think>先思考一下剧情节奏</think>\n<content>正文内容。</content>'), false);
+    assert.equal(containsRichTemplateMarkup('<pre><code class="language-html">&lt;style&gt;.card{}&lt;/style&gt;</code></pre>'), true);
+
+    // Build a lightweight synthetic SillyTavern .mes / .mes_block DOM tree
+    function makeEl(tagName, { className = '', textContent = '', style = {}, attrs = {} } = {}) {
+        const el = {
+            nodeType: 1,
+            tagName: tagName.toUpperCase(),
+            className,
+            textContent,
+            style: { ...style },
+            childNodes: [],
+            get children() { return this.childNodes.filter((n) => n.nodeType === 1); },
+            parentElement: null,
+            parentNode: null,
+            getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+            matches: (sel) => {
+                const classes = String(el.className || '').split(/\s+/).filter(Boolean);
+                return sel.split(',').some((part) => {
+                    const s = part.trim();
+                    if (s.startsWith('.')) return classes.includes(s.slice(1));
+                    return s.toLowerCase() === el.tagName.toLowerCase();
+                });
+            },
+            querySelector: (sel) => {
+                for (const child of el.children) {
+                    if (child.matches(sel)) return child;
+                    const found = child.querySelector(sel);
+                    if (found) return found;
+                }
+                return null;
+            },
+            querySelectorAll: (sel) => {
+                const list = [];
+                for (const child of el.children) {
+                    if (child.matches(sel)) list.push(child);
+                    list.push(...child.querySelectorAll(sel));
+                }
+                return list;
+            },
+            appendChild(child) {
+                child.parentElement = el;
+                child.parentNode = el;
+                el.childNodes.push(child);
+                return child;
+            },
+            insertBefore(child, ref) {
+                child.parentElement = el;
+                child.parentNode = el;
+                const idx = el.childNodes.indexOf(ref);
+                if (idx >= 0) el.childNodes.splice(idx, 0, child);
+                else el.childNodes.push(child);
+                return child;
+            },
+            remove() {
+                if (!el.parentNode) return;
+                const idx = el.parentNode.childNodes.indexOf(el);
+                if (idx >= 0) el.parentNode.childNodes.splice(idx, 1);
+                el.parentNode = null;
+                el.parentElement = null;
+            },
+            closest(sel) {
+                let cur = el;
+                while (cur) {
+                    if (cur.matches?.(sel)) return cur;
+                    cur = cur.parentElement;
+                }
+                return null;
+            },
+        };
+        return el;
+    }
+
+    const cardText = '2018.12.14 · FRIDAY 07:42 PLACE 南京·陵园路·公务车 千重相思 阴冷/1°C 有些话唱出来轻，听进去才知道重。 SOMEWHERE IN THE QUIET 宁缺 71';
+    const chatEl = makeEl('div', { attrs: { id: 'chat' } });
+    const mesNode = makeEl('div', { className: 'mes', attrs: { mesid: '0' } });
+    const mesBlock = makeEl('div', { className: 'mes_block' });
+    const chName = makeEl('div', { className: 'ch_name', textContent: '宁缺' });
+    const reasoning = makeEl('details', { className: 'mes_reasoning_details', textContent: 'REASONING 心有千千结' });
+    // Custom-classed status card mounted OUTSIDE .mes_text (no literal "newspaper" class name!)
+    const externalCard = makeEl('div', { className: 'quiet-card-header', textContent: cardText });
+    const mesText = makeEl('div', { className: 'mes_text' });
+    const floorBadge = makeEl('details', { className: 'blai-floor-badge', attrs: { 'data-blai-floor-badge': 'true' } });
+    const unrelatedTtsBar = makeEl('div', { className: 'third-party-tts-bar', textContent: '播放语音' });
+
+    mesBlock.appendChild(chName);
+    mesBlock.appendChild(reasoning);
+    mesBlock.appendChild(externalCard);
+    mesBlock.appendChild(mesText);
+    mesBlock.appendChild(floorBadge);
+    mesBlock.appendChild(unrelatedTtsBar);
+    mesNode.appendChild(mesBlock);
+    chatEl.appendChild(mesNode);
+
+    // 2. hasMountedRichStatusBarDom catches a non-native card already mounted in .mes_block before .mes_text
+    assert.equal(hasMountedRichStatusBarDom(mesText), true);
+
+    const prevDocument = globalThis.document;
+    const prevRaf = globalThis.requestAnimationFrame;
+    globalThis.document = {
+        getElementById: (id) => (id === 'chat' ? chatEl : null),
+    };
+    globalThis.requestAnimationFrame = (fn) => fn();
+
+    try {
+        // 3. When a healthy theme hides the raw card inside .mes_text (display: none) and shows 1 card in .mes_block,
+        //    reconcileDuplicateStatusBarsInMessage must NOT delete the single visible external card
+        const hiddenInner = makeEl('div', { className: 'raw-hidden', textContent: cardText, style: { display: 'none' } });
+        mesText.appendChild(hiddenInner);
+        assert.equal(reconcileDuplicateStatusBarsInMessage(0, { mes: newspaperMes }), 0);
+        assert.equal(mesBlock.children.includes(externalCard), true, 'single visible external card must stay intact when .mes_text copy is hidden');
+
+        // 4. When BOTH an external .mes_block card AND a visible .mes_text copy exist simultaneously (the reported bug),
+        //    reconcileDuplicateStatusBarsInMessage removes the orphaned external copy while keeping native & unrelated siblings intact
+        hiddenInner.style.display = '';
+        assert.equal(reconcileDuplicateStatusBarsInMessage(0, { mes: newspaperMes }), 1);
+        assert.equal(mesBlock.children.includes(externalCard), false, 'orphaned external duplicate outside .mes_text must be removed');
+        assert.equal(mesBlock.children.includes(chName), true);
+        assert.equal(mesBlock.children.includes(reasoning), true);
+        assert.equal(mesBlock.children.includes(floorBadge), true);
+        assert.equal(mesBlock.children.includes(unrelatedTtsBar), true, 'unrelated third-party sibling must never be removed');
+
+        // 5. refreshMessageDisplay prunes stale external card BEFORE hostUpdateMessageBlock and avoids
+        //    re-emitting CHARACTER_MESSAGE_RENDERED if a MutationObserver already remounted a fresh card
+        const staleBeforeRefresh = makeEl('div', { className: 'quiet-card-header', textContent: cardText });
+        mesBlock.insertBefore(staleBeforeRefresh, mesText);
+        assert.equal(pruneExternalStatusBarsBeforeRefresh(0, { mes: newspaperMes }), 1);
+        assert.equal(mesBlock.children.includes(staleBeforeRefresh), false);
+
+        const emitted = [];
+        const mockChat = [{ is_user: false, mes: newspaperMes }];
+        const mockEventSource = { emit: (type, idx) => emitted.push({ type, idx }) };
+        const mockEventTypes = {
+            CHARACTER_MESSAGE_RENDERED: 'CHARACTER_MESSAGE_RENDERED',
+            USER_MESSAGE_RENDERED: 'USER_MESSAGE_RENDERED',
+            MESSAGE_UPDATED: 'MESSAGE_UPDATED',
+        };
+        let observerRemount = false;
+        const updateBlock = () => {
+            // Simulate hostUpdateMessageBlock rewriting .mes_text with fresh rendered card
+            mesText.childNodes = [];
+            mesText.appendChild(makeEl('div', { className: 'quiet-card-header', textContent: cardText }));
+            if (observerRemount) {
+                // Simulate a MutationObserver script moving the card into .mes_block synchronously
+                const moved = mesText.childNodes.shift();
+                moved.parentElement = null;
+                moved.parentNode = null;
+                mesBlock.insertBefore(moved, mesText);
+            }
+        };
+        initAppContext({
+            chat: mockChat,
+            eventSource: mockEventSource,
+            event_types: mockEventTypes,
+            updateMessageBlock: updateBlock,
+            getSillyTavernContext: () => ({
+                chat: mockChat,
+                eventSource: mockEventSource,
+                eventTypes: mockEventTypes,
+                updateMessageBlock: updateBlock,
+            }),
+        });
+
+        // Case 5a: Stale external card exists before refresh, and MutationObserver immediately remounts 1 clean card
+        observerRemount = true;
+        mesBlock.insertBefore(makeEl('div', { className: 'quiet-card-header', textContent: cardText }), mesText);
+        refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
+        await new Promise((r) => setTimeout(r, 0));
+        assert.equal(emitted.length, 0, 'skip redundant CHARACTER_MESSAGE_RENDERED when observer already remounted clean card');
+        assert.equal(mesBlock.querySelectorAll('.quiet-card-header').length, 1, 'exactly 1 status bar card remains after refresh');
+
+        // Case 5b: Stale external card exists before refresh, and script only renders on CHARACTER_MESSAGE_RENDERED
+        observerRemount = false;
+        refreshMessageDisplay(0, { emitRenderedEvent: 'auto' });
+        await new Promise((r) => setTimeout(r, 0));
+        assert.equal(emitted.length, 1, 'emit CHARACTER_MESSAGE_RENDERED once when no observer remounted the card');
+        assert.equal(mesBlock.querySelectorAll('.quiet-card-header').length, 1, 'no duplicate card left in .mes_block alongside .mes_text');
+    } finally {
+        globalThis.document = prevDocument;
+        globalThis.requestAnimationFrame = prevRaf;
+    }
+});
+
 
 
 
