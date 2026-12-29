@@ -4,7 +4,7 @@
     "js": "index.js",
     "css": "style.css",
     "author": "Personal Fork (Based on Veridis)",
-    "version": "1.4.8",
+    "version": "1.4.9",
     "description": "面向 SillyTavern / TauriTavern 的统一文本治理与净化工坊（ST-Purifier）：基于六大统一执行算子（含智能改写/智能监控合一、加权词池平替）与全篇润色副 API 的一体净化引擎，内置病句框与全透明全局治理参数面板。",
-    "update_note": "净化工坊（ST-Purifier）v1.4.8：修复在 TauriTavern 2.5（托管虚拟化 ChatSurface）+ 酒馆助手（JS-Slash-Runner）+ 柏宝箱（BaiBai Toolkit v1.6.11）共存场景下的两大渲染问题——移除检测到柏宝箱时对 `CHARACTER_MESSAGE_RENDERED` 的强制广播，杜绝 `<newspaper>` 等外部普通状态栏重复挂载两份或裸露在 `#curEditTextarea` 编辑框外侧；新增 `TH_REQUEST_RENDER_MESSAGE` 私有事件唤醒酒馆助手，并在 TauriTavern 2.5 托管 ChatSurface 下对残留未挂载的完整 HTML `<pre>`（识别无真实 `<iframe>` 的裸 `.TH-render` 折叠壳、排除编辑态与生成中、带 1200ms 同楼层冷却）执行 `redisplayChat({ startIndex, fade: false })` 局部补渲，防止 MVU/变量状态栏爆成原始代码。"
+    "update_note": "净化工坊（ST-Purifier）v1.4.9：重制 AI 改写 / 全篇润色进行中的状态提示——告别顶部醒目大块蓝底 toastr 弹窗遮挡正文，改为贴合当前主题的右下角轻量单行磨砂微条（约 28px 高、支持直接点击收起/终止/隐藏），3.2 秒后自动静默折叠为半透明极简小角标（点击随时展开操作、进度推进就地刷新不重弹、关闭后同次任务不再打扰），并同步收窄精简完成提示卡片与缩短常规成功提示停留时长，彻底不干扰正常阅读。"
 }

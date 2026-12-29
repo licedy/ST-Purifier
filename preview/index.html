@@ -104,7 +104,7 @@
   <main>
     <header>
       <h1 id="plugin-name">净化工坊（ST-Purifier）</h1>
-      <span class="version" id="plugin-version">v1.4.8</span>
+      <span class="version" id="plugin-version">v1.4.9</span>
     </header>
 
     <section>
@@ -117,6 +117,7 @@
     <section>
       <h2>最近更新记录</h2>
       <ul>
+        <li><strong>1.4.9（2026-12-29）</strong>：全面优化 AI 改写 / 全篇润色进行中的进度提示体验——彻底替换原顶部醒目大块蓝底 <code>toastr</code> 弹窗，改为停靠右下角输入栏上方的主题自适应单行轻量磨砂微条（约 28px 高、零遮挡正文），展示 3.2 秒后自动静默收起为半透明低存在感极简小角标（点击随时展开查看或点 <code>终止</code> / <code>×</code>，进度更新与重试就地刷新不重弹、点击 <code>×</code> 隐藏后后台继续改写且本轮不再弹出）；同步收窄精简完成提示尺寸并将常规成功提示停留时间缩短至 2.4 秒。</li>
         <li><strong>1.4.8（2026-12-25）</strong>：修复 <strong>TauriTavern 2.5（托管虚拟化 ChatSurface）+ 酒馆助手（JS-Slash-Runner）+ 柏宝箱（BaiBai Toolkit v1.6.11）</strong> 共存时的两大渲染冲突——移除检测到柏宝箱时对 <code>CHARACTER_MESSAGE_RENDERED</code> 的强制广播，严禁在托管 ChatSurface 下因柏宝箱补发渲染事件唤醒 <code>&lt;newspaper&gt;</code> 等外部状态栏脚本产生双份卡片或裸露在 <code>#curEditTextarea</code> 上方（同步扩展编辑态与 <code>.mes_block</code> 外层重复节点清理）；在非静默刷新时向酒馆助手精准派发私有事件 <code>TH_REQUEST_RENDER_MESSAGE</code>，并在 TauriTavern 2.5 托管 ChatSurface 模式下延迟一帧 + 80ms 检测仍未挂载真实 <code>&lt;iframe&gt;</code> 的完整 HTML 文档 <code>&lt;pre&gt;</code>（不误判无 <code>&lt;iframe&gt;</code> 的裸 <code>.TH-render</code> 折叠壳、排除编辑态与生成中、带 1200ms 同楼层防抖冷却），自动调用宿主 <code>redisplayChat({ startIndex, fade: false })</code> 局部补渲变量状态栏，彻底防止爆成原始代码。</li>
         <li><strong>1.4.7（2026-12-25）</strong>：彻底排查并修复生成消息时 <code>&lt;newspaper&gt;</code> 等前端状态栏频繁渲染两次、且点开铅笔编辑后仍有一份残留在编辑框外侧（<code>.mes_block</code> 内、<code>.mes_text</code> 外，需翻页再翻回才恢复）的问题——流式中途直接识别自定义 XML 状态栏标签、转义 HTML 代码块及 <code>.mes_block</code> 已外挂卡片并跳过二次覆写；调用宿主 <code>updateMessageBlock</code> 刷新前自动清理旧外挂状态栏残留、避免对已由观察器重绘的卡片重复补发 <code>CHARACTER_MESSAGE_RENDERED</code>，并在刷新收敛阶段自动去重可见双份状态栏（严格保护酒馆原生元素、健康单份隐藏源卡主题与无关第三方控件）。</li>
         <li><strong>1.4.6（2026-12-24）</strong>：将楼层「规则处置」卡片重构为 <code>minmax(0, 1fr) auto</code> 左右单行布局，词组与 <code>全句 / 手改 / 放行</code> 按钮同行紧贴、消除右侧大块留白且卡片高度减半；修复透视弹窗顶部颜色说明条被压缩截断的问题并精简标签（<code>原文 · 程序 · AI 改写 · 手改 · AI 未改</code>）；根除「智能监控」条目因误用无效变量回退 <code>rgba(255,255,255,0.5)</code> 白底导致深色模式下灰白字完全看不清且每行臃肿过高的缺陷，重构为高对比度紧凑极简分割行；将 <code>column.css</code> 滚动条样式严格限定至桌面端（<code>&gt;=681px</code>）彻底根除手机端右侧残余滚动条，并将手机端首页顶部操作按钮改为与下方分类标签一致的单行左右滑动栏。</li>

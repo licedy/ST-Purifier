@@ -5,6 +5,7 @@ export const aiRewriteState = {
     statusToast: null,
     statusTask: null,
     statusDismissedTask: null,
+    statusMinimizeTimer: null,
     debugEvents: [],
     criticalDebugEvents: [],
     runningTask: null,

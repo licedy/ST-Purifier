@@ -26,7 +26,8 @@ import { collectAiMatches, collectCrossFloorAiMatches } from '../src/aiRewrite/m
 import { buildAiRewriteGenerateRawConfig } from '../src/aiRewrite/generation.js';
 import { buildFullPassagePromptPlan } from '../src/aiRewrite/planning.js';
 import { parseAndRestoreFullPassageResponse } from '../src/aiRewrite/response.js';
-import { getFloorAiRewriteStatus, setFloorAiRewriteStatus, clearFloorAiRewriteStatuses } from '../src/aiRewrite/state.js';
+import { aiRewriteState, getFloorAiRewriteStatus, setFloorAiRewriteStatus, clearFloorAiRewriteStatuses } from '../src/aiRewrite/state.js';
+import { clearAiRewriteStatusToast, notifyAiRewriteProgress } from '../src/aiRewrite/runtime.js';
 import { snapshotAiRewriteTaskSettings, isSameAiRewriteTask } from '../src/aiRewrite/task.js';
 import { detectViewportLayout } from '../src/ui/shell.js';
 import { computeFloorDiagnosticSummary } from '../src/governance/floorBadge.js';
@@ -1615,6 +1616,202 @@ test('v1.4.8: TauriTavern 2.5 managed ChatSurface + BaiBai Toolkit v1.6.11 + Tav
         globalThis.requestAnimationFrame = prevRaf;
     }
 });
+
+test('v1.4.9: Compact auto-minimizing AI rewrite progress indicator avoids intrusive toastr banner, updates in place, and respects dismiss/clear', async () => {
+    const aiCss = readFileSync(new URL('../styles/ai.css', import.meta.url), 'utf8');
+    const foundationCss = readFileSync(new URL('../styles/foundation.css', import.meta.url), 'utf8');
+
+    assert.ok(aiCss.includes('#blai-ai-rewrite-indicator.blai-ai-progress-indicator'), 'ai.css defines compact progress indicator styles');
+    assert.ok(aiCss.includes('#blai-ai-rewrite-indicator.blai-ai-progress-indicator.is-minimized'), 'ai.css defines auto-minimized quiet corner state');
+    assert.ok(!aiCss.includes('min-width: min(300px, 80vw)'), 'removes bloated 300px min-width from .blai-ai-rewrite-toast');
+    assert.ok(foundationCss.includes('#blai-ai-rewrite-indicator[data-theme="dark"]'), 'foundation.css binds theme tokens to #blai-ai-rewrite-indicator');
+
+    const prevDocument = globalThis.document;
+    const prevToastr = globalThis.toastr;
+    let toastrInfoCalls = 0;
+
+    function createMockNode(tagName) {
+        const classes = new Set();
+        const attrs = new Map();
+        const listeners = new Map();
+        const node = {
+            nodeType: 1,
+            tagName: String(tagName || 'div').toUpperCase(),
+            id: '',
+            textContent: '',
+            disabled: false,
+            dataset: {},
+            parentNode: null,
+            childNodes: [],
+            get children() { return this.childNodes; },
+            get className() { return Array.from(classes).join(' '); },
+            set className(val) {
+                classes.clear();
+                String(val || '').split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+            },
+            classList: {
+                add: (...items) => items.forEach((c) => classes.add(c)),
+                remove: (...items) => items.forEach((c) => classes.delete(c)),
+                contains: (c) => classes.has(c),
+                toggle: (c, force) => {
+                    const next = force === undefined ? !classes.has(c) : Boolean(force);
+                    if (next) classes.add(c);
+                    else classes.delete(c);
+                    return next;
+                },
+            },
+            setAttribute(k, v) {
+                attrs.set(String(k), String(v));
+                if (k === 'id') this.id = String(v);
+            },
+            getAttribute(k) {
+                return attrs.has(String(k)) ? attrs.get(String(k)) : null;
+            },
+            appendChild(child) {
+                if (child.parentNode) child.parentNode.removeChild(child);
+                child.parentNode = this;
+                this.childNodes.push(child);
+                return child;
+            },
+            removeChild(child) {
+                const idx = this.childNodes.indexOf(child);
+                if (idx >= 0) this.childNodes.splice(idx, 1);
+                child.parentNode = null;
+                return child;
+            },
+            remove() {
+                if (this.parentNode) this.parentNode.removeChild(this);
+            },
+            addEventListener(type, fn) {
+                if (!listeners.has(type)) listeners.set(type, []);
+                listeners.get(type).push(fn);
+            },
+            dispatch(type) {
+                const evt = {
+                    preventDefault() {},
+                    stopPropagation() {},
+                    stopImmediatePropagation() {},
+                };
+                for (const fn of listeners.get(type) || []) fn(evt);
+            },
+            querySelector(sel) {
+                const cls = sel.startsWith('.') ? sel.slice(1) : '';
+                const queue = [...this.childNodes];
+                while (queue.length) {
+                    const cur = queue.shift();
+                    if (cls && cur.classList.contains(cls)) return cur;
+                    if (cur.childNodes?.length) queue.push(...cur.childNodes);
+                }
+                return null;
+            },
+        };
+        return node;
+    }
+
+    const body = createMockNode('body');
+    const popup = createMockNode('div');
+    popup.id = 'blai-purifier-popup';
+    popup.setAttribute('data-theme', 'dark');
+    body.appendChild(popup);
+
+    globalThis.document = {
+        body,
+        createElement: (tag) => createMockNode(tag),
+        getElementById(id) {
+            const queue = [...body.childNodes];
+            while (queue.length) {
+                const cur = queue.shift();
+                if (cur.id === id) return cur;
+                if (cur.childNodes?.length) queue.push(...cur.childNodes);
+            }
+            return null;
+        },
+    };
+    globalThis.toastr = {
+        info() {
+            toastrInfoCalls += 1;
+            return null;
+        },
+        clear() {},
+        remove() {},
+    };
+
+    try {
+        clearAiRewriteStatusToast();
+        aiRewriteState.statusDismissedTask = null;
+
+        const msgRef = { mes: '测试正文' };
+        const task = {
+            automatic: false,
+            messageRef: msgRef,
+            branchKey: 'main',
+            rewriteStyleMode: 'targeted',
+            items: [{ text: 'a' }, { text: 'b' }, { text: 'c' }],
+        };
+
+        // 1. Mounts compact DOM indicator without triggering intrusive toastr.info
+        notifyAiRewriteProgress(task, 1, 2, 1, 3, { autoMinimizeMs: 25, expandHoldMs: 40 });
+        assert.equal(toastrInfoCalls, 0, 'must NOT call toastr.info when compact DOM indicator is available');
+        const indicator = globalThis.document.getElementById('blai-ai-rewrite-indicator');
+        assert.ok(indicator, 'mounts #blai-ai-rewrite-indicator on document.body');
+        assert.equal(indicator.getAttribute('data-theme'), 'dark');
+        assert.equal(indicator.classList.contains('is-minimized'), false);
+        assert.equal(indicator.querySelector('.blai-ai-progress-label').textContent, '局部改写 1/2');
+        assert.equal(indicator.querySelector('.blai-ai-progress-mini').textContent, '改写 1/2');
+
+        // 2. Auto-minimizes into quiet state after brief hold
+        await new Promise((r) => setTimeout(r, 45));
+        assert.equal(indicator.classList.contains('is-minimized'), true, 'auto-minimizes after autoMinimizeMs');
+        assert.equal(indicator.getAttribute('aria-expanded'), 'false');
+
+        // 3. Subsequent batch progress updates in-place without recreating DOM or forcing re-expansion
+        notifyAiRewriteProgress(task, 2, 2, 1, 3, { autoMinimizeMs: 25, expandHoldMs: 40 });
+        assert.equal(globalThis.document.getElementById('blai-ai-rewrite-indicator'), indicator, 'reuses the same indicator node');
+        assert.equal(indicator.classList.contains('is-minimized'), true, 'stays minimized on quiet progress updates');
+        assert.equal(indicator.querySelector('.blai-ai-progress-label').textContent, '局部改写 2/2');
+        assert.equal(indicator.querySelector('.blai-ai-progress-mini').textContent, '改写 2/2');
+
+        // 4. Clicking minimized indicator expands it to show controls, then clicking again collapses immediately
+        const toggleBtn = indicator.querySelector('.blai-ai-progress-toggle');
+        toggleBtn.dispatch('click');
+        assert.equal(indicator.classList.contains('is-minimized'), false, 'clicking minimized indicator expands it');
+        assert.equal(indicator.getAttribute('aria-expanded'), 'true');
+        toggleBtn.dispatch('click');
+        assert.equal(indicator.classList.contains('is-minimized'), true, 'clicking expanded indicator collapses it immediately');
+
+        // 5. Clicking close hides the indicator and blocks re-opening for the same task
+        const closeBtn = indicator.querySelector('.blai-ai-progress-close');
+        closeBtn.dispatch('click');
+        assert.equal(globalThis.document.getElementById('blai-ai-rewrite-indicator'), null, 'close removes indicator');
+        notifyAiRewriteProgress(task, 2, 2, 2, 3, { autoMinimizeMs: 25 });
+        assert.equal(globalThis.document.getElementById('blai-ai-rewrite-indicator'), null, 'dismissed task stays hidden on subsequent progress calls');
+
+        // 6. New task (full_passage) mounts cleanly and clears completely on finish
+        const fullTask = {
+            automatic: false,
+            messageRef: msgRef,
+            branchKey: 'main',
+            rewriteStyleMode: 'full_passage',
+            snapshotText: '这是一段需要整体润色的长正文。',
+            fullPassageMatches: [{ matchedText: '微微一震' }],
+        };
+        notifyAiRewriteProgress(fullTask, 1, 1, 1, 2, { autoMinimizeMs: 500 });
+        const fullIndicator = globalThis.document.getElementById('blai-ai-rewrite-indicator');
+        assert.ok(fullIndicator);
+        assert.equal(fullIndicator.querySelector('.blai-ai-progress-label').textContent, '全篇润色中');
+        assert.equal(fullIndicator.querySelector('.blai-ai-progress-mini').textContent, '润色中');
+        clearAiRewriteStatusToast();
+        assert.equal(globalThis.document.getElementById('blai-ai-rewrite-indicator'), null);
+        assert.equal(aiRewriteState.statusMinimizeTimer, null);
+    } finally {
+        clearAiRewriteStatusToast();
+        aiRewriteState.statusDismissedTask = null;
+        globalThis.document = prevDocument;
+        if (prevToastr === undefined) delete globalThis.toastr;
+        else globalThis.toastr = prevToastr;
+    }
+});
+
 
 
 

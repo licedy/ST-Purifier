@@ -54,6 +54,10 @@ function getAiRetryCount(aiSettings) {
     return normalizeLimit(aiSettings?.maxRetries, 2, 0, 5);
 }
 
+const AI_REWRITE_PROGRESS_INDICATOR_ID = 'blai-ai-rewrite-indicator';
+const AI_REWRITE_PROGRESS_AUTO_MINIMIZE_MS = 3200;
+const AI_REWRITE_PROGRESS_EXPAND_HOLD_MS = 5000;
+
 function getToastApi() {
     return globalThis?.toastr || (typeof window !== 'undefined' ? window.toastr : null);
 }
@@ -61,6 +65,7 @@ function getToastApi() {
 function getToastElement(toast) {
     if (!toast) return null;
     if (typeof Element !== 'undefined' && toast instanceof Element) return toast;
+    if (toast && typeof toast === 'object' && toast.nodeType === 1) return toast;
     if (toast?.jquery) return toast[0] || null;
     if (typeof toast?.get === 'function') return toast.get(0);
     return null;
@@ -81,20 +86,63 @@ function removeToastElement(toastElement) {
     }
 }
 
-function clearAiRewriteStatusToast(extraToastElement = null, reason = '') {
+function clearAiRewriteStatusMinimizeTimer() {
+    if (aiRewriteState.statusMinimizeTimer != null) {
+        clearTimeout(aiRewriteState.statusMinimizeTimer);
+        aiRewriteState.statusMinimizeTimer = null;
+    }
+}
+
+function getCurrentPurifierThemeMode() {
+    try {
+        const popup = typeof document !== 'undefined' ? document.getElementById('blai-purifier-popup') : null;
+        const attr = String(popup?.getAttribute?.('data-theme') || '').trim();
+        if (attr === 'light' || attr === 'dark' || attr === 'auto') return attr;
+    } catch {
+        // Ignore non-DOM contexts.
+    }
+    return 'auto';
+}
+
+function setAiRewriteIndicatorMinimized(indicator, minimized) {
+    if (!indicator) return;
+    const isMin = Boolean(minimized);
+    indicator.classList?.toggle?.('is-minimized', isMin);
+    indicator.setAttribute?.('aria-expanded', isMin ? 'false' : 'true');
+}
+
+function scheduleAiRewriteIndicatorMinimize(indicator, delayMs = AI_REWRITE_PROGRESS_AUTO_MINIMIZE_MS) {
+    clearAiRewriteStatusMinimizeTimer();
+    if (!indicator) return;
+    const safeDelay = Math.max(0, Number(delayMs) || 0);
+    aiRewriteState.statusMinimizeTimer = setTimeout(() => {
+        aiRewriteState.statusMinimizeTimer = null;
+        if (getToastElement(aiRewriteState.statusToast) !== indicator) return;
+        if (indicator.dataset?.blaiHovered === 'true') return;
+        setAiRewriteIndicatorMinimized(indicator, true);
+    }, safeDelay);
+}
+
+export function clearAiRewriteStatusToast(extraToastElement = null, reason = '') {
     const rewriteState = aiRewriteState;
     const clearedTask = rewriteState?.statusTask || null;
     const hadStatus = Boolean(rewriteState?.statusToast || clearedTask);
+    clearAiRewriteStatusMinimizeTimer();
     const toastApi = getToastApi();
     const toastElement = getToastElement(rewriteState?.statusToast);
-    if (rewriteState?.statusToast && toastApi && typeof toastApi.clear === 'function') {
+    const isCustomIndicator = Boolean(
+        toastElement
+        && (toastElement.id === AI_REWRITE_PROGRESS_INDICATOR_ID
+            || toastElement.classList?.contains?.('blai-ai-progress-indicator')),
+    );
+    if (!isCustomIndicator && rewriteState?.statusToast && toastApi && typeof toastApi.clear === 'function') {
         try {
             toastApi.clear(rewriteState.statusToast);
         } catch (err) {
             logger.warn('清理 AI 改写状态弹窗失败', err);
         }
     }
-    if (rewriteState?.statusToast && toastApi && typeof toastApi.remove === 'function') {
+    if (!isCustomIndicator && rewriteState?.statusToast && toastApi && typeof toastApi.remove === 'function') {
         try {
             toastApi.remove(rewriteState.statusToast);
         } catch {
@@ -103,6 +151,12 @@ function clearAiRewriteStatusToast(extraToastElement = null, reason = '') {
     }
     removeToastElement(toastElement);
     if (extraToastElement && extraToastElement !== toastElement) removeToastElement(extraToastElement);
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        const orphanIndicator = document.getElementById(AI_REWRITE_PROGRESS_INDICATOR_ID);
+        if (orphanIndicator && orphanIndicator !== toastElement && orphanIndicator !== extraToastElement) {
+            removeToastElement(orphanIndicator);
+        }
+    }
     if (rewriteState) {
         rewriteState.statusToast = null;
         rewriteState.statusTask = null;
@@ -183,6 +237,133 @@ function attachAiRewriteTerminateAction(toast, task) {
     toastElement.appendChild(actions);
 }
 
+function renderCompactAiRewriteProgressIndicator(task, progressCopy, options = {}) {
+    if (typeof document === 'undefined' || !document.body) return false;
+    const rewriteState = aiRewriteState;
+    if (task && isSameAiRewriteTask(rewriteState.statusDismissedTask, task)) return true;
+
+    const existing = getToastElement(rewriteState.statusToast);
+    const canReuse = Boolean(
+        existing
+        && existing.id === AI_REWRITE_PROGRESS_INDICATOR_ID
+        && existing.parentNode
+        && isSameAiRewriteTask(rewriteState.statusTask, task),
+    );
+
+    let indicator = canReuse ? existing : null;
+    if (!indicator) {
+        clearAiRewriteStatusToast(null, 'status-progress');
+        indicator = document.createElement('div');
+        indicator.id = AI_REWRITE_PROGRESS_INDICATOR_ID;
+        indicator.className = 'blai-ai-progress-indicator';
+        indicator.setAttribute('data-theme', getCurrentPurifierThemeMode());
+        indicator.setAttribute('data-tt-mobile-surface', 'free-window');
+        indicator.setAttribute('role', 'status');
+        indicator.setAttribute('aria-live', 'polite');
+        indicator.setAttribute('aria-expanded', 'true');
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'blai-ai-progress-toggle';
+        toggleBtn.setAttribute('aria-label', '展开或收起 AI 改写状态');
+
+        const spinner = document.createElement('span');
+        spinner.className = 'blai-ai-progress-spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+
+        const labelSpan = document.createElement('span');
+        labelSpan.className = 'blai-ai-progress-label';
+
+        const miniSpan = document.createElement('span');
+        miniSpan.className = 'blai-ai-progress-mini';
+
+        toggleBtn.appendChild(spinner);
+        toggleBtn.appendChild(labelSpan);
+        toggleBtn.appendChild(miniSpan);
+
+        toggleBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const isCurrentlyMinimized = Boolean(indicator.classList?.contains?.('is-minimized'));
+            if (isCurrentlyMinimized) {
+                setAiRewriteIndicatorMinimized(indicator, false);
+                scheduleAiRewriteIndicatorMinimize(
+                    indicator,
+                    options.expandHoldMs ?? AI_REWRITE_PROGRESS_EXPAND_HOLD_MS,
+                );
+            } else {
+                clearAiRewriteStatusMinimizeTimer();
+                setAiRewriteIndicatorMinimized(indicator, true);
+            }
+        });
+
+        const actions = document.createElement('div');
+        actions.className = 'blai-ai-progress-actions';
+
+        if (options.cancellable !== false) {
+            const stopBtn = document.createElement('button');
+            stopBtn.type = 'button';
+            stopBtn.className = 'blai-ai-progress-stop';
+            stopBtn.textContent = '终止';
+            stopBtn.setAttribute('title', '终止当前 AI 改写');
+            stopBtn.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                stopBtn.disabled = true;
+                stopBtn.textContent = '终止中';
+                terminateAiRewriteTask(task, { toastElement: indicator, silent: true });
+            });
+            actions.appendChild(stopBtn);
+        }
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'blai-ai-progress-close';
+        closeBtn.textContent = '×';
+        closeBtn.setAttribute('aria-label', '隐藏提示');
+        closeBtn.setAttribute('title', '隐藏提示（后台改写会继续）');
+        closeBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            dismissAiRewriteStatusToast(indicator, task);
+        });
+        actions.appendChild(closeBtn);
+
+        indicator.addEventListener('mouseenter', () => {
+            if (indicator.dataset) indicator.dataset.blaiHovered = 'true';
+            clearAiRewriteStatusMinimizeTimer();
+        });
+        indicator.addEventListener('mouseleave', () => {
+            if (indicator.dataset) indicator.dataset.blaiHovered = 'false';
+            if (!indicator.classList?.contains?.('is-minimized')) {
+                scheduleAiRewriteIndicatorMinimize(
+                    indicator,
+                    options.autoMinimizeMs ?? AI_REWRITE_PROGRESS_AUTO_MINIMIZE_MS,
+                );
+            }
+        });
+
+        indicator.appendChild(toggleBtn);
+        indicator.appendChild(actions);
+        document.body.appendChild(indicator);
+
+        rewriteState.statusToast = indicator;
+        rewriteState.statusTask = task || null;
+        scheduleAiRewriteIndicatorMinimize(
+            indicator,
+            options.autoMinimizeMs ?? AI_REWRITE_PROGRESS_AUTO_MINIMIZE_MS,
+        );
+    }
+
+    const labelEl = indicator.querySelector?.('.blai-ai-progress-label');
+    const miniEl = indicator.querySelector?.('.blai-ai-progress-mini');
+    const toggleEl = indicator.querySelector?.('.blai-ai-progress-toggle');
+    if (labelEl) labelEl.textContent = progressCopy.shortLabel;
+    if (miniEl) miniEl.textContent = progressCopy.miniLabel;
+    if (toggleEl) toggleEl.setAttribute('title', `${progressCopy.detailText}（点击收起或展开）`);
+    return true;
+}
+
 function notifyAiRewriteStatus(type, title, message, options = {}) {
     const method = ['success', 'error', 'warning', 'info'].includes(type) ? type : 'info';
     const safeTitle = String(title || 'AI 改写');
@@ -193,9 +374,11 @@ function notifyAiRewriteStatus(type, title, message, options = {}) {
         const task = sticky ? options.task || null : null;
         if (sticky && task && isSameAiRewriteTask(aiRewriteState.statusDismissedTask, task)) return;
         if (options.replaceCurrent !== false) clearAiRewriteStatusToast(null, `status-${method}`);
+        const defaultTimeOut = method === 'success' ? 2400 : 5000;
+        const defaultExtendedTimeOut = method === 'success' ? 3000 : 8000;
         const toast = toastApi[method](safeMessage, safeTitle, {
-            timeOut: sticky ? 0 : (options.timeOut ?? 5000),
-            extendedTimeOut: sticky ? 0 : (options.extendedTimeOut ?? 10000),
+            timeOut: sticky ? 0 : (options.timeOut ?? defaultTimeOut),
+            extendedTimeOut: sticky ? 0 : (options.extendedTimeOut ?? defaultExtendedTimeOut),
             tapToDismiss: sticky ? false : (options.tapToDismiss ?? true),
             closeButton: options.closeButton ?? !sticky,
             preventDuplicates: false,
@@ -247,13 +430,48 @@ function formatAiRewriteProgress(task, current, total, attempt = 1, maxAttempts 
     return `句子目标 ${sentenceTargetCount} 处 · 正在处理 ${safeCurrent}/${safeTotal}…`;
 }
 
-function notifyAiRewriteProgress(task, current, total, attempt = 1, maxAttempts = 1) {
+function formatCompactAiRewriteProgress(task, current, total, attempt = 1, maxAttempts = 1) {
+    const safeTotal = Math.max(1, Number(total) || 1);
+    const safeCurrent = Math.min(safeTotal, Math.max(1, Number(current) || 1));
+    const safeMaxAttempts = Math.max(1, Number(maxAttempts) || 1);
+    const safeAttempt = Math.min(safeMaxAttempts, Math.max(1, Number(attempt) || 1));
+    const retrying = safeAttempt > 1;
+    const isFullPassage = task?.rewriteStyleMode === 'full_passage';
+    const detailText = formatAiRewriteProgress(task, safeCurrent, safeTotal, safeAttempt, safeMaxAttempts);
+
+    if (isFullPassage) {
+        if (retrying) {
+            const retryTag = `${safeAttempt - 1}/${Math.max(1, safeMaxAttempts - 1)}`;
+            return { shortLabel: `全篇重试 ${retryTag}`, miniLabel: `重试 ${retryTag}`, detailText };
+        }
+        return { shortLabel: '全篇润色中', miniLabel: '润色中', detailText };
+    }
+
+    if (retrying) {
+        const retryTag = `${safeAttempt - 1}/${Math.max(1, safeMaxAttempts - 1)}`;
+        return { shortLabel: `改写重试 ${retryTag}`, miniLabel: `重试 ${retryTag}`, detailText };
+    }
+    if (safeTotal > 1) {
+        return { shortLabel: `局部改写 ${safeCurrent}/${safeTotal}`, miniLabel: `改写 ${safeCurrent}/${safeTotal}`, detailText };
+    }
+    return { shortLabel: '局部改写中', miniLabel: '改写中', detailText };
+}
+
+export function notifyAiRewriteProgress(task, current, total, attempt = 1, maxAttempts = 1, options = {}) {
+    const compact = formatCompactAiRewriteProgress(task, current, total, attempt, maxAttempts);
+    if (renderCompactAiRewriteProgressIndicator(task, compact, {
+        cancellable: true,
+        autoMinimizeMs: options.autoMinimizeMs,
+        expandHoldMs: options.expandHoldMs,
+    })) {
+        return;
+    }
     const retrying = Number(attempt) > 1;
     const isFullPassage = task?.rewriteStyleMode === 'full_passage';
     const title = isFullPassage
         ? (retrying ? '全篇润色重试中' : '全篇润色中')
         : (retrying ? '局部改写重试中' : '局部改写中');
-    notifyAiRewriteStatus('info', title, formatAiRewriteProgress(task, current, total, attempt, maxAttempts), {
+    notifyAiRewriteStatus('info', title, compact.detailText, {
         sticky: true,
         closeButton: true,
         cancellable: true,
@@ -466,7 +684,7 @@ function finishAiRewriteApply(task, accepted) {
         const successText = isFullPassage
             ? '已完成全篇润色'
             : `已应用 ${appliedCount} 个句子改写`;
-        notifyAiRewriteStatus('success', successTitle, formatAiRewriteCompletionMessage(task, successText), { timeOut: 5000 });
+        notifyAiRewriteStatus('success', successTitle, formatAiRewriteCompletionMessage(task, successText), { timeOut: 2400, extendedTimeOut: 3000 });
         return { status: 'applied', applyResult };
     }
     if (applyResult.reason !== 'no-text-change') {
