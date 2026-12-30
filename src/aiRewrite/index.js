@@ -10,6 +10,7 @@ export {
     resetAiRewriteRuntimeState,
     runAiRewriteForMessageNow,
     scheduleAiRewriteForMessage,
+    terminateAiRewriteForFloor,
     validateAiRewriteMessageTarget,
 } from './runtime.js';
 

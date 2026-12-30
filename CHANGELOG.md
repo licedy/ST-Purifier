@@ -4,6 +4,18 @@
 
 ---
 
+## [1.4.10] - 2026-12-29
+
+### 彻底移除悬浮改写提示：将进度与「终止」键直接融入正文下方楼层监控条
+* **零悬浮遮挡（`src/aiRewrite/runtime.js`、`src/aiRewrite/state.js`、`styles/ai.css`、`styles/foundation.css`、`src/ui/theme.js`、`src/ui/shell.js`）**：
+  * 完全移除 AI 改写 / 全篇润色进行中的屏幕悬浮角标与 `toastr.info` 常驻进度弹窗，不再在屏幕任何位置漂浮遮挡正文。
+  * `notifyAiRewriteProgress` 改为直接把实时进度文案（`改写中…` / `润色中…` / `改写中 1/2…` / `改写重试 1/2…` / `润色重试 1/2…`）写入楼层状态并就地刷新该楼层监控条。
+* **楼层监控条行内「终止」键（`src/governance/floorBadge.js`、`src/aiRewrite/runtime.js`、`src/aiRewrite/index.js`、`styles/diff.css`）**：
+  * 在楼层折叠监控条（`.blai-floor-badge-summary`）的 `改写中… / 润色中…` 状态后紧跟一个紧凑行内 `终止` 按钮（同时在展开工具栏也保留 `终止` 按钮），窄屏下锁定首部与 `终止` 按钮不截断、仅折叠尾部统计文本。
+  * 点击 `终止` 阻止触发抽屉展开，直接调用新增的 `terminateAiRewriteForFloor(index)` 中止当前楼层 AI 请求并即时复位监控条状态。
+
+---
+
 ## [1.4.9] - 2026-12-29
 
 ### 优化 AI 改写 / 全篇润色进行中提示：轻量角标自动静默收起，告别遮挡正文

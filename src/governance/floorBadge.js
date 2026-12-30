@@ -15,7 +15,7 @@ import { queueIncrementalChatSave } from '../chat/persistence.js';
 import { markHostChatDirtyFromIndex } from '../integrations/tauriTavern.js';
 import { reconcileFloorAtIndex, toggleFloorRevertAtIndex } from '../chat/cleanse.js';
 import { getMessageDiffBranchKey, getMessageSwipeIndex } from '../chat/messageBranch.js';
-import { requestManualAiRewriteForMessage } from '../aiRewrite/index.js';
+import { requestManualAiRewriteForMessage, terminateAiRewriteForFloor } from '../aiRewrite/index.js';
 import { getFloorAiRewriteStatus } from '../aiRewrite/state.js';
 import { inspectScopedFloorGovernance } from '../rules/engine.js';
 import { getOperatorDisplayLabel } from '../rules/model.js';
@@ -50,6 +50,7 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         hasAiChange: false,
         aiStatus: 'idle',
         aiStyleMode: '',
+        aiProgressText: '',
         aiErrorMessage: '',
         isReverted: false,
         ruleHits: [],
@@ -134,6 +135,7 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         aiStatus = 'done';
     }
     const aiStyleMode = aiStatusEntry?.styleMode || '';
+    const aiProgressText = aiStatus === 'running' ? String(aiStatusEntry?.progressText || '') : '';
     const aiErrorMessage = aiStatus === 'failed' ? String(aiStatusEntry?.errorMessage || '') : '';
 
     const totalAlertCount = radarItems.length + crossFloorItems.length;
@@ -159,6 +161,7 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
         hasAiChange,
         aiStatus,
         aiStyleMode,
+        aiProgressText,
         aiErrorMessage,
         isReverted,
         ruleHits,
@@ -285,17 +288,18 @@ function renderRuleHitRow(index, hit) {
     `;
 }
 
-function resolveAiPolishUiState(aiStatus, aiStyleMode = '') {
+function resolveAiPolishUiState(aiStatus, aiStyleMode = '', aiProgressText = '') {
     const isFull = aiStyleMode === 'full_passage';
     const isTargeted = aiStyleMode === 'targeted';
     if (aiStatus === 'running') {
+        const runningText = String(aiProgressText || '').trim() || (isFull ? '润色中…' : '改写中…');
         return {
             stateClass: 'is-running',
-            stateText: isFull ? '润色中…' : '改写中…',
+            stateText: runningText,
             targetedClass: isTargeted ? 'is-running' : '',
             fullClass: isFull ? 'is-running' : '',
-            targetedLabel: isTargeted ? '改写中…' : '局部改写',
-            fullLabel: isFull ? '润色中…' : '全篇润色',
+            targetedLabel: isTargeted ? runningText : '局部改写',
+            fullLabel: isFull ? runningText : '全篇润色',
             disabledAttr: ' disabled',
         };
     }
@@ -332,37 +336,48 @@ function resolveAiPolishUiState(aiStatus, aiStyleMode = '') {
     };
 }
 
-function renderAiPolishButtonsHtml(index, aiUi) {
-    return `<button type="button" class="blai-floor-ai-polish is-targeted ${aiUi.targetedClass}" data-index="${index}" data-style-mode="targeted" title="仅发送命中句段交副 API 精准局部改写"${aiUi.disabledAttr}>${aiUi.targetedLabel}</button>`
-        + `<button type="button" class="blai-floor-ai-polish is-full ${aiUi.fullClass}" data-index="${index}" data-style-mode="full_passage" title="发送整篇正文并高亮问题段交副 API 全篇润色"${aiUi.disabledAttr}>${aiUi.fullLabel}</button>`;
+function renderAiPolishButtonsHtml(index, aiUi, isRunning = false) {
+    const stopBtn = isRunning
+        ? `<button type="button" class="blai-floor-ai-stop" data-index="${index}" title="终止当前 AI 改写">终止</button>`
+        : '';
+    return `<button type="button" class="blai-floor-ai-polish is-targeted ${aiUi.targetedClass}" data-index="${index}" data-style-mode="targeted" title="仅发送命中句段交副 API 精准局部改写"${aiUi.disabledAttr}>${escapeHtml(aiUi.targetedLabel)}</button>`
+        + `<button type="button" class="blai-floor-ai-polish is-full ${aiUi.fullClass}" data-index="${index}" data-style-mode="full_passage" title="发送整篇正文并高亮问题段交副 API 全篇润色"${aiUi.disabledAttr}>${escapeHtml(aiUi.fullLabel)}</button>`
+        + stopBtn;
 }
 
 function renderBadgeMarkup(index, summary) {
     const punctFixedCount = Number(summary.punctStats?.totalFixed) || 0;
     const totalPurified = summary.activeRuleHitCount + punctFixedCount;
-    const aiUi = resolveAiPolishUiState(summary.aiStatus, summary.aiStyleMode);
-    const statusParts = [];
+    const isRunning = summary.aiStatus === 'running';
+    const aiUi = resolveAiPolishUiState(summary.aiStatus, summary.aiStyleMode, summary.aiProgressText);
+    const tailParts = [];
 
-    if (summary.isReverted) {
-        statusParts.push('<span>已撤回</span>');
-    } else {
-        statusParts.push(`<span class="blai-floor-ai-state ${aiUi.stateClass}">${aiUi.stateText}</span>`);
+    if (!summary.isReverted) {
         if (totalPurified > 0 || summary.hasDiffChange) {
-            statusParts.push(`<span>净化 ${Math.max(totalPurified, summary.hasDiffChange ? 1 : 0)}</span>`);
+            tailParts.push(`<span>净化 ${Math.max(totalPurified, summary.hasDiffChange ? 1 : 0)}</span>`);
         }
         if (summary.totalAlertCount > 0) {
-            statusParts.push(`<span>监控 ${summary.totalAlertCount}</span>`);
+            tailParts.push(`<span>监控 ${summary.totalAlertCount}</span>`);
         }
         if (summary.ignoredRuleHitCount > 0) {
-            statusParts.push(`<span>放行 ${summary.ignoredRuleHitCount}</span>`);
+            tailParts.push(`<span>放行 ${summary.ignoredRuleHitCount}</span>`);
         }
     }
 
-    const kickerHtml = `#${index}`
-        + (statusParts.length > 0
-            ? ` <span class="blai-floor-sep" aria-hidden="true">·</span> `
-                + statusParts.join(' <span class="blai-floor-sep" aria-hidden="true">·</span> ')
-            : '');
+    const sepHtml = ' <span class="blai-floor-sep" aria-hidden="true">·</span> ';
+    let kickerHtml = '';
+    if (summary.isReverted) {
+        kickerHtml = `#${index}${sepHtml}<span>已撤回</span>`;
+    } else if (isRunning) {
+        const inlineStopBtn = `<button type="button" class="blai-floor-ai-stop is-summary" data-index="${index}" title="终止当前 AI 改写">终止</button>`;
+        const tailHtml = tailParts.length > 0
+            ? `<span class="blai-floor-badge-kicker-tail">${sepHtml}${tailParts.join(sepHtml)}</span>`
+            : '';
+        kickerHtml = `<span class="blai-floor-badge-kicker-lead">#${index}${sepHtml}<span class="blai-floor-ai-state ${aiUi.stateClass}">${escapeHtml(aiUi.stateText)}</span></span>${inlineStopBtn}${tailHtml}`;
+    } else {
+        const allParts = [`<span class="blai-floor-ai-state ${aiUi.stateClass}">${escapeHtml(aiUi.stateText)}</span>`, ...tailParts];
+        kickerHtml = `#${index}${sepHtml}${allParts.join(sepHtml)}`;
+    }
 
     const revertBtnLabel = summary.isReverted ? '恢复' : '撤回';
     const clearPinsBtn = summary.pinMutationCount > 0
@@ -383,7 +398,7 @@ function renderBadgeMarkup(index, summary) {
             <div class="blai-floor-badge-body">
                 <div class="blai-floor-badge-toolbar">
                     <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
-                    ${renderAiPolishButtonsHtml(index, aiUi)}
+                    ${renderAiPolishButtonsHtml(index, aiUi, isRunning)}
                 </div>
                 ${aiErrorBannerHtml}
                 <div class="blai-floor-badge-empty">已恢复原文显示。</div>
@@ -463,12 +478,12 @@ function renderBadgeMarkup(index, summary) {
 
     return `
         <summary class="blai-floor-badge-summary">
-            <span class="blai-floor-badge-kicker">${kickerHtml}</span>
+            <span class="blai-floor-badge-kicker${isRunning ? ' is-running' : ''}">${kickerHtml}</span>
             ${summaryDiffBtn}
         </summary>
         <div class="blai-floor-badge-body">
             <div class="blai-floor-badge-toolbar">
-                ${renderAiPolishButtonsHtml(index, aiUi)}
+                ${renderAiPolishButtonsHtml(index, aiUi, isRunning)}
                 <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
                 ${clearPinsBtn}
             </div>
@@ -729,6 +744,20 @@ export function bindFloorBadgeEvents() {
                 ? styleMode
                 : undefined;
             requestManualAiRewriteForMessage(index, overrideMode ? { rewriteStyleMode: overrideMode } : {});
+        });
+
+    // 6.5 Stop active AI rewrite right from the floor monitor bar ("终止")
+    $(document)
+        .off('click.blai-floor-ai-stop', '.blai-floor-ai-stop')
+        .on('click.blai-floor-ai-stop', '.blai-floor-ai-stop', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const $btn = $(this);
+            const index = Number($btn.attr('data-index'));
+            if (!Number.isInteger(index) || index < 0) return;
+            $btn.prop('disabled', true).text('终止中');
+            terminateAiRewriteForFloor(index);
+            refreshBadgeAndDiffAtIndex(index);
         });
 
     // 7. Whole-floor Revert / Restore ("撤回本楼 / 恢复净化")

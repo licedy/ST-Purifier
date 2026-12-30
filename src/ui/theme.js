@@ -21,7 +21,7 @@ export function bindThemeEvents() {
             dark: 'fa-moon',
         };
         settings.themeMode = normalized;
-        $('#blai-purifier-popup, .blai-modal-shell, #blai-rule-transfer-modal, #blai-diff-modal, #blai-rule-search-modal, #blai-preset-import-choice-modal, .blai-toast, #blai-ai-rewrite-indicator, #blai-loading-overlay, #blai-scope-tag-editor-modal, #blai-tour-layer').attr('data-theme', normalized);
+        $('#blai-purifier-popup, .blai-modal-shell, #blai-rule-transfer-modal, #blai-diff-modal, #blai-rule-search-modal, #blai-preset-import-choice-modal, .blai-toast, #blai-loading-overlay, #blai-scope-tag-editor-modal, #blai-tour-layer').attr('data-theme', normalized);
         $('#blai-theme-toggle, #blai-purifier-popup [data-blai-click-proxy="#blai-theme-toggle"]')
             .attr('title', `当前主题：${labels[normalized]}，点击切换`)
             .attr('aria-label', `当前主题：${labels[normalized]}，点击切换`);

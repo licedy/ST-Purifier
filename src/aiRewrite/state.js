@@ -5,7 +5,6 @@ export const aiRewriteState = {
     statusToast: null,
     statusTask: null,
     statusDismissedTask: null,
-    statusMinimizeTimer: null,
     debugEvents: [],
     criticalDebugEvents: [],
     runningTask: null,
@@ -27,8 +26,9 @@ export function buildFloorAiStatusKey(chatId, index, branchKey = 'main') {
  * @param {'idle'|'running'|'done'|'failed'} status
  * @param {string} [errorMessage='']
  * @param {''|'targeted'|'full_passage'} [styleMode='']
+ * @param {string} [progressText='']
  */
-export function setFloorAiRewriteStatus(chatId, index, branchKey, status, errorMessage = '', styleMode = '') {
+export function setFloorAiRewriteStatus(chatId, index, branchKey, status, errorMessage = '', styleMode = '', progressText = '') {
     if (!Number.isInteger(Number(index)) || Number(index) < 0) return;
     const key = buildFloorAiStatusKey(chatId, index, branchKey);
     const normalized = ['running', 'done', 'failed'].includes(status) ? status : 'idle';
@@ -42,6 +42,7 @@ export function setFloorAiRewriteStatus(chatId, index, branchKey, status, errorM
     aiRewriteState.floorAiStatusByKey.set(key, {
         status: normalized,
         styleMode: normalizedStyle,
+        progressText: normalized === 'running' ? String(progressText || '').trim() : '',
         errorMessage: normalized === 'failed' ? String(errorMessage || '').trim() : '',
         updatedAt: Date.now(),
     });

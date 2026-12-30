@@ -27,10 +27,10 @@ import { buildAiRewriteGenerateRawConfig } from '../src/aiRewrite/generation.js'
 import { buildFullPassagePromptPlan } from '../src/aiRewrite/planning.js';
 import { parseAndRestoreFullPassageResponse } from '../src/aiRewrite/response.js';
 import { aiRewriteState, getFloorAiRewriteStatus, setFloorAiRewriteStatus, clearFloorAiRewriteStatuses } from '../src/aiRewrite/state.js';
-import { clearAiRewriteStatusToast, notifyAiRewriteProgress } from '../src/aiRewrite/runtime.js';
+import { clearAiRewriteStatusToast, notifyAiRewriteProgress, terminateAiRewriteForFloor } from '../src/aiRewrite/runtime.js';
 import { snapshotAiRewriteTaskSettings, isSameAiRewriteTask } from '../src/aiRewrite/task.js';
 import { detectViewportLayout } from '../src/ui/shell.js';
-import { computeFloorDiagnosticSummary } from '../src/governance/floorBadge.js';
+import { computeFloorDiagnosticSummary, ensureMessageFloorBadge } from '../src/governance/floorBadge.js';
 import { resolveCrossFloorConfig, scanCrossFloorRepeats, maskCrossFloorRepeatsForPrompt } from '../src/governance/crossFloorRadar.js';
 import { resolveAiGuardConfig, validateAndGuardAiReplacements } from '../src/governance/aiGuard.js';
 import { initAppContext } from '../src/host/appContext.js';
@@ -1617,116 +1617,19 @@ test('v1.4.8: TauriTavern 2.5 managed ChatSurface + BaiBai Toolkit v1.6.11 + Tav
     }
 });
 
-test('v1.4.9: Compact auto-minimizing AI rewrite progress indicator avoids intrusive toastr banner, updates in place, and respects dismiss/clear', async () => {
+test('v1.4.10: AI rewrite progress renders inline inside floor monitor bar with 终止 button and zero floating overlays', () => {
     const aiCss = readFileSync(new URL('../styles/ai.css', import.meta.url), 'utf8');
-    const foundationCss = readFileSync(new URL('../styles/foundation.css', import.meta.url), 'utf8');
+    const diffCss = readFileSync(new URL('../styles/diff.css', import.meta.url), 'utf8');
 
-    assert.ok(aiCss.includes('#blai-ai-rewrite-indicator.blai-ai-progress-indicator'), 'ai.css defines compact progress indicator styles');
-    assert.ok(aiCss.includes('#blai-ai-rewrite-indicator.blai-ai-progress-indicator.is-minimized'), 'ai.css defines auto-minimized quiet corner state');
-    assert.ok(!aiCss.includes('min-width: min(300px, 80vw)'), 'removes bloated 300px min-width from .blai-ai-rewrite-toast');
-    assert.ok(foundationCss.includes('#blai-ai-rewrite-indicator[data-theme="dark"]'), 'foundation.css binds theme tokens to #blai-ai-rewrite-indicator');
+    assert.ok(!aiCss.includes('#blai-ai-rewrite-indicator'), 'ai.css must not contain floating progress overlay styles');
+    assert.ok(!aiCss.includes('min-width: min(300px, 80vw)'), 'completion toast keeps slim width');
+    assert.ok(diffCss.includes('.blai-floor-ai-stop'), 'diff.css styles inline 终止 button in floor bar');
+    assert.ok(diffCss.includes('.blai-floor-badge-kicker.is-running'), 'diff.css styles running floor bar flex kicker');
 
-    const prevDocument = globalThis.document;
     const prevToastr = globalThis.toastr;
+    const prevDocument = globalThis.document;
     let toastrInfoCalls = 0;
 
-    function createMockNode(tagName) {
-        const classes = new Set();
-        const attrs = new Map();
-        const listeners = new Map();
-        const node = {
-            nodeType: 1,
-            tagName: String(tagName || 'div').toUpperCase(),
-            id: '',
-            textContent: '',
-            disabled: false,
-            dataset: {},
-            parentNode: null,
-            childNodes: [],
-            get children() { return this.childNodes; },
-            get className() { return Array.from(classes).join(' '); },
-            set className(val) {
-                classes.clear();
-                String(val || '').split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
-            },
-            classList: {
-                add: (...items) => items.forEach((c) => classes.add(c)),
-                remove: (...items) => items.forEach((c) => classes.delete(c)),
-                contains: (c) => classes.has(c),
-                toggle: (c, force) => {
-                    const next = force === undefined ? !classes.has(c) : Boolean(force);
-                    if (next) classes.add(c);
-                    else classes.delete(c);
-                    return next;
-                },
-            },
-            setAttribute(k, v) {
-                attrs.set(String(k), String(v));
-                if (k === 'id') this.id = String(v);
-            },
-            getAttribute(k) {
-                return attrs.has(String(k)) ? attrs.get(String(k)) : null;
-            },
-            appendChild(child) {
-                if (child.parentNode) child.parentNode.removeChild(child);
-                child.parentNode = this;
-                this.childNodes.push(child);
-                return child;
-            },
-            removeChild(child) {
-                const idx = this.childNodes.indexOf(child);
-                if (idx >= 0) this.childNodes.splice(idx, 1);
-                child.parentNode = null;
-                return child;
-            },
-            remove() {
-                if (this.parentNode) this.parentNode.removeChild(this);
-            },
-            addEventListener(type, fn) {
-                if (!listeners.has(type)) listeners.set(type, []);
-                listeners.get(type).push(fn);
-            },
-            dispatch(type) {
-                const evt = {
-                    preventDefault() {},
-                    stopPropagation() {},
-                    stopImmediatePropagation() {},
-                };
-                for (const fn of listeners.get(type) || []) fn(evt);
-            },
-            querySelector(sel) {
-                const cls = sel.startsWith('.') ? sel.slice(1) : '';
-                const queue = [...this.childNodes];
-                while (queue.length) {
-                    const cur = queue.shift();
-                    if (cls && cur.classList.contains(cls)) return cur;
-                    if (cur.childNodes?.length) queue.push(...cur.childNodes);
-                }
-                return null;
-            },
-        };
-        return node;
-    }
-
-    const body = createMockNode('body');
-    const popup = createMockNode('div');
-    popup.id = 'blai-purifier-popup';
-    popup.setAttribute('data-theme', 'dark');
-    body.appendChild(popup);
-
-    globalThis.document = {
-        body,
-        createElement: (tag) => createMockNode(tag),
-        getElementById(id) {
-            const queue = [...body.childNodes];
-            while (queue.length) {
-                const cur = queue.shift();
-                if (cur.id === id) return cur;
-                if (cur.childNodes?.length) queue.push(...cur.childNodes);
-            }
-            return null;
-        },
-    };
     globalThis.toastr = {
         info() {
             toastrInfoCalls += 1;
@@ -1736,81 +1639,116 @@ test('v1.4.9: Compact auto-minimizing AI rewrite progress indicator avoids intru
         remove() {},
     };
 
+    const mockChat = [{ is_user: false, mes: '普通正文内容。' }];
+    initAppContext({
+        chat: mockChat,
+        extension_settings: {
+            [extensionName]: {
+                ...defaultSettings,
+                showFloorBadge: true,
+                diffTrackDepth: 5,
+            },
+        },
+        saveSettingsDebounced: () => {},
+        saveChatDebounced: () => {},
+        saveChat: async () => {},
+    });
+
+    // Minimal DOM stub for ensureMessageFloorBadge
+    const badgeEl = {
+        className: '',
+        open: false,
+        innerHTML: '',
+        attrs: new Map(),
+        setAttribute(k, v) { this.attrs.set(k, String(v)); },
+        getAttribute(k) { return this.attrs.get(k) ?? null; },
+        remove() {},
+    };
+    const mesText = {
+        parentNode: null,
+        insertAdjacentElement() {},
+    };
+    const mesBlock = {
+        querySelector: (sel) => (sel === '.mes_text' ? mesText : null),
+        appendChild() {},
+    };
+    mesText.parentNode = mesBlock;
+    const mesNode = {
+        nodeType: 1,
+        matches: (sel) => sel === '.mes',
+        closest: (sel) => (sel === '.mes' ? mesNode : null),
+        getAttribute: (k) => (k === 'mesid' ? '0' : (k === 'is_user' ? 'false' : null)),
+        classList: { contains: () => false },
+        querySelector: (sel) => {
+            if (sel === '.blai-floor-badge') return badgeEl.innerHTML ? badgeEl : null;
+            if (sel === '.mes_block') return mesBlock;
+            return null;
+        },
+        appendChild() {},
+    };
+    globalThis.document = {
+        createElement: () => badgeEl,
+        querySelector: (sel) => (sel.includes('mesid="0"') ? mesNode : null),
+        querySelectorAll: () => [mesNode],
+    };
+
     try {
+        clearFloorAiRewriteStatuses();
         clearAiRewriteStatusToast();
-        aiRewriteState.statusDismissedTask = null;
 
-        const msgRef = { mes: '测试正文' };
+        let abortCalled = false;
+        const fakeController = { abort() { abortCalled = true; } };
         const task = {
-            automatic: false,
-            messageRef: msgRef,
+            index: 0,
             branchKey: 'main',
+            automatic: false,
+            messageRef: mockChat[0],
             rewriteStyleMode: 'targeted',
-            items: [{ text: 'a' }, { text: 'b' }, { text: 'c' }],
+            items: [{ text: 'a' }, { text: 'b' }],
         };
+        aiRewriteState.activeController = fakeController;
+        aiRewriteState.activeTask = task;
+        aiRewriteState.runningTask = task;
 
-        // 1. Mounts compact DOM indicator without triggering intrusive toastr.info
-        notifyAiRewriteProgress(task, 1, 2, 1, 3, { autoMinimizeMs: 25, expandHoldMs: 40 });
-        assert.equal(toastrInfoCalls, 0, 'must NOT call toastr.info when compact DOM indicator is available');
-        const indicator = globalThis.document.getElementById('blai-ai-rewrite-indicator');
-        assert.ok(indicator, 'mounts #blai-ai-rewrite-indicator on document.body');
-        assert.equal(indicator.getAttribute('data-theme'), 'dark');
-        assert.equal(indicator.classList.contains('is-minimized'), false);
-        assert.equal(indicator.querySelector('.blai-ai-progress-label').textContent, '局部改写 1/2');
-        assert.equal(indicator.querySelector('.blai-ai-progress-mini').textContent, '改写 1/2');
+        // 1. Progress update must NOT trigger toastr.info and MUST update floor status + progressText
+        notifyAiRewriteProgress(task, 1, 2, 1, 3);
+        assert.equal(toastrInfoCalls, 0, 'never spawns floating toastr.info during progress');
+        const summary = computeFloorDiagnosticSummary(mockChat, 0, defaultSettings);
+        assert.equal(summary.shouldRender, true, 'floor bar renders while AI rewrite is running even with 0 local hits');
+        assert.equal(summary.aiStatus, 'running');
+        assert.equal(summary.aiProgressText, '改写中 1/2…');
 
-        // 2. Auto-minimizes into quiet state after brief hold
-        await new Promise((r) => setTimeout(r, 45));
-        assert.equal(indicator.classList.contains('is-minimized'), true, 'auto-minimizes after autoMinimizeMs');
-        assert.equal(indicator.getAttribute('aria-expanded'), 'false');
+        // 2. Floor badge HTML shows live progress text + inline 终止 button right inside <summary>
+        ensureMessageFloorBadge(0, mesNode);
+        assert.ok(badgeEl.innerHTML.includes('改写中 1/2…'), 'floor bar displays live batch progress');
+        assert.ok(
+            badgeEl.innerHTML.includes('class="blai-floor-ai-stop is-summary" data-index="0"'),
+            'floor bar summary renders inline 终止 button right next to 改写中 status',
+        );
 
-        // 3. Subsequent batch progress updates in-place without recreating DOM or forcing re-expansion
-        notifyAiRewriteProgress(task, 2, 2, 1, 3, { autoMinimizeMs: 25, expandHoldMs: 40 });
-        assert.equal(globalThis.document.getElementById('blai-ai-rewrite-indicator'), indicator, 'reuses the same indicator node');
-        assert.equal(indicator.classList.contains('is-minimized'), true, 'stays minimized on quiet progress updates');
-        assert.equal(indicator.querySelector('.blai-ai-progress-label').textContent, '局部改写 2/2');
-        assert.equal(indicator.querySelector('.blai-ai-progress-mini').textContent, '改写 2/2');
+        // 3. Retry progress updates text cleanly in place
+        notifyAiRewriteProgress(task, 1, 2, 2, 3);
+        ensureMessageFloorBadge(0, mesNode);
+        assert.ok(badgeEl.innerHTML.includes('改写重试 1/2…'), 'floor bar updates to retry status in place');
 
-        // 4. Clicking minimized indicator expands it to show controls, then clicking again collapses immediately
-        const toggleBtn = indicator.querySelector('.blai-ai-progress-toggle');
-        toggleBtn.dispatch('click');
-        assert.equal(indicator.classList.contains('is-minimized'), false, 'clicking minimized indicator expands it');
-        assert.equal(indicator.getAttribute('aria-expanded'), 'true');
-        toggleBtn.dispatch('click');
-        assert.equal(indicator.classList.contains('is-minimized'), true, 'clicking expanded indicator collapses it immediately');
-
-        // 5. Clicking close hides the indicator and blocks re-opening for the same task
-        const closeBtn = indicator.querySelector('.blai-ai-progress-close');
-        closeBtn.dispatch('click');
-        assert.equal(globalThis.document.getElementById('blai-ai-rewrite-indicator'), null, 'close removes indicator');
-        notifyAiRewriteProgress(task, 2, 2, 2, 3, { autoMinimizeMs: 25 });
-        assert.equal(globalThis.document.getElementById('blai-ai-rewrite-indicator'), null, 'dismissed task stays hidden on subsequent progress calls');
-
-        // 6. New task (full_passage) mounts cleanly and clears completely on finish
-        const fullTask = {
-            automatic: false,
-            messageRef: msgRef,
-            branchKey: 'main',
-            rewriteStyleMode: 'full_passage',
-            snapshotText: '这是一段需要整体润色的长正文。',
-            fullPassageMatches: [{ matchedText: '微微一震' }],
-        };
-        notifyAiRewriteProgress(fullTask, 1, 1, 1, 2, { autoMinimizeMs: 500 });
-        const fullIndicator = globalThis.document.getElementById('blai-ai-rewrite-indicator');
-        assert.ok(fullIndicator);
-        assert.equal(fullIndicator.querySelector('.blai-ai-progress-label').textContent, '全篇润色中');
-        assert.equal(fullIndicator.querySelector('.blai-ai-progress-mini').textContent, '润色中');
-        clearAiRewriteStatusToast();
-        assert.equal(globalThis.document.getElementById('blai-ai-rewrite-indicator'), null);
-        assert.equal(aiRewriteState.statusMinimizeTimer, null);
+        // 4. Clicking 终止 (terminateAiRewriteForFloor) aborts active controller and resets floor bar to idle
+        const stopped = terminateAiRewriteForFloor(0);
+        assert.equal(stopped, true);
+        assert.equal(abortCalled, true, 'terminating from floor bar aborts active request controller');
+        assert.equal(computeFloorDiagnosticSummary(mockChat, 0, defaultSettings).aiStatus, 'idle');
+        assert.equal(aiRewriteState.statusTask, null);
     } finally {
+        clearFloorAiRewriteStatuses();
         clearAiRewriteStatusToast();
-        aiRewriteState.statusDismissedTask = null;
+        aiRewriteState.activeController = null;
+        aiRewriteState.activeTask = null;
+        aiRewriteState.runningTask = null;
         globalThis.document = prevDocument;
         if (prevToastr === undefined) delete globalThis.toastr;
         else globalThis.toastr = prevToastr;
     }
 });
+
 
 
 
