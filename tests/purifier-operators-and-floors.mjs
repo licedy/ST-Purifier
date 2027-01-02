@@ -18,7 +18,9 @@ import {
     compileProcessors,
     inspectScopedFloorGovernance,
     previewSingleSubRuleOnSample,
+    warmActiveRuleDependencies,
 } from '../src/rules/engine.js';
+import { markRegexDirty } from '../src/rules/state.js';
 import { applyGovernanceToSubRule, expandWeightedReplacements, inferSubRuleOperator } from '../src/rules/model.js';
 import { describePresetContentChanges } from '../src/presets/application.js';
 import { buildPresetEntry } from '../src/presets/model.js';
@@ -30,13 +32,15 @@ import { aiRewriteState, getFloorAiRewriteStatus, setFloorAiRewriteStatus, clear
 import { clearAiRewriteStatusToast, notifyAiRewriteProgress, terminateAiRewriteForFloor } from '../src/aiRewrite/runtime.js';
 import { snapshotAiRewriteTaskSettings, isSameAiRewriteTask } from '../src/aiRewrite/task.js';
 import { detectViewportLayout } from '../src/ui/shell.js';
-import { computeFloorDiagnosticSummary, ensureMessageFloorBadge } from '../src/governance/floorBadge.js';
+import { computeFloorDiagnosticSummary, ensureMessageFloorBadge, materializeFloorBadgeBody } from '../src/governance/floorBadge.js';
+import { applyPromptChannelToMessages } from '../src/governance/promptChannel.js';
 import { resolveCrossFloorConfig, scanCrossFloorRepeats, maskCrossFloorRepeatsForPrompt } from '../src/governance/crossFloorRadar.js';
 import { resolveAiGuardConfig, validateAndGuardAiReplacements } from '../src/governance/aiGuard.js';
 import { initAppContext } from '../src/host/appContext.js';
 import { defaultSettings, extensionName } from '../src/settings/defaults.js';
 import {
     performGlobalChatMaintenance,
+    performIncrementalCleanse,
     reconcileFloorAtIndex,
     reconcileTrackedChatFloors,
     toggleFloorRevertAtIndex,
@@ -314,8 +318,8 @@ test('Live baseline-driven historical floor runtime & per-hit drawer pins (放�
         getSillyTavernContext: () => ({ chat }),
     });
 
-    // 1. Opening an existing chat immediately establishes baseline & purifies historical tracked floor #1
-    performGlobalChatMaintenance();
+    // 1. Explicit baseline maintenance immediately establishes baseline & purifies tracked floor #1
+    performGlobalChatMaintenance({ establishBaseline: true });
     assert.ok(!chat[1].mes.includes('指节微微泛白'));
     assert.ok(!chat[1].mes.includes('那儿'));
 
@@ -466,7 +470,7 @@ test('Multi-swipe isolation: independent Swipe X/Y summaries, per-swipe pins, an
     });
 
     // Establish baseline on Swipe 1/2 (swipe_id = 0)
-    performGlobalChatMaintenance();
+    performGlobalChatMaintenance({ establishBaseline: true });
     assert.equal(msg.mes, '<context>第一页：他退后一步。</context>');
     assert.equal(msg.swipes[0], '<context>第一页：他退后一步。</context>');
     const sum0 = computeFloorDiagnosticSummary(chat, 1, settings);
@@ -1749,9 +1753,270 @@ test('v1.4.10: AI rewrite progress renders inline inside floor monitor bar with 
     }
 });
 
+test('v1.4.11 Performance: D2 read-only historical chat opening preserves old floors & avoids auto-save, while new messages and rule edits purify normally', () => {
+    const settings = structuredClone(defaultSettings);
+    settings.logLevel = 0;
+    settings.trackedDiffMessages = 8;
+    settings.cjkPunctuationNormalizeEnabled = false;
+    settings.punctuationGovernanceEnabled = false;
+    settings.targetScopeTags = [{ tagName: 'context', enabled: true }];
+    settings.scopeTags = [];
+    settings.scopeExcludePatterns = [];
+    settings.rules = [
+        {
+            name: 'D2测试规则',
+            enabled: true,
+            subRules: [
+                {
+                    operator: 'word_delete',
+                    mode: 'text',
+                    rewriteMode: 'program',
+                    enabled: true,
+                    targets: ['不自觉地'],
+                    replacements: [''],
+                    skipDialogue: true,
+                },
+            ],
+        },
+    ];
 
+    const historicalRaw = '<context>历史楼层：他不自觉地退后一步。</context>';
+    const chat = [
+        { is_user: true, mes: '开场' },
+        { is_user: false, mes: historicalRaw, swipes: [historicalRaw], swipe_id: 0 },
+    ];
+    let saveCalls = 0;
 
+    initAppContext({
+        chat,
+        extension_settings: { [extensionName]: settings },
+        saveSettingsDebounced: () => {},
+        saveChat: async () => { saveCalls += 1; },
+        saveChatDebounced: () => { saveCalls += 1; },
+        getSillyTavernContext: () => ({ chat }),
+    });
 
+    // 1. Default D2 performGlobalChatMaintenance leaves historical floor untouched and emits 0 saveChat calls
+    performGlobalChatMaintenance();
+    assert.equal(chat[1].mes, historicalRaw);
+    assert.equal(saveCalls, 0);
 
+    // Unbaselined historical floor diagnostic summary reports 0 applied ruleHits (no misleading "净化 1")
+    const histSummary = computeFloorDiagnosticSummary(chat, 1, settings);
+    assert.equal(histSummary.activeRuleHitCount, 0);
 
+    // 2. Newly generated message (performIncrementalCleanse) still purifies & establishes baseline immediately
+    const newRaw = '<context>新生成楼层：她不自觉地抬起头。</context>';
+    chat.push({ is_user: false, mes: newRaw, swipes: [newRaw], swipe_id: 0 });
+    const incRes = performIncrementalCleanse(2, { skipPurifyDom: false });
+    assert.equal(incRes.dataChanged, true);
+    assert.equal(chat[2].mes, '<context>新生成楼层：她抬起头。</context>');
 
+    // 3. User-triggered rule edit / forceRecompute purifies tracked window cleanly
+    reconcileTrackedChatFloors({ forceRecompute: true, refreshDom: false });
+    assert.equal(chat[1].mes, '<context>历史楼层：他退后一步。</context>');
+});
+
+test('v1.4.11 Performance: C1 collapsed floor badge renders summary only and lazily materializes body on expand', () => {
+    const prevDocument = globalThis.document;
+    try {
+        const settings = structuredClone(defaultSettings);
+        settings.logLevel = 0;
+        settings.showFloorGovernanceBadge = true;
+        settings.cjkPunctuationNormalizeEnabled = false;
+        settings.punctuationGovernanceEnabled = false;
+        settings.targetScopeTags = [];
+        settings.scopeTags = [];
+        settings.scopeExcludePatterns = [];
+        settings.rules = [
+            {
+                name: 'C1懒渲染测试',
+                enabled: true,
+                subRules: [
+                    {
+                        operator: 'word_delete',
+                        mode: 'text',
+                        rewriteMode: 'program',
+                        enabled: true,
+                        targets: ['稍微'],
+                        replacements: [''],
+                    },
+                ],
+            },
+        ];
+
+        const rawMes = '他稍微停顿了一下。';
+        const chat = [{ is_user: false, mes: rawMes, swipes: [rawMes], swipe_id: 0 }];
+        initAppContext({
+            chat,
+            extension_settings: { [extensionName]: settings },
+            saveSettingsDebounced: () => {},
+            saveChatDebounced: () => {},
+            getSillyTavernContext: () => ({ chat }),
+        });
+        reconcileFloorAtIndex(0, { establishBaseline: true, refreshDom: false });
+
+        const badgeEl = {
+            className: '',
+            open: false,
+            innerHTML: '',
+            attrs: new Map(),
+            setAttribute(k, v) { this.attrs.set(k, String(v)); },
+            getAttribute(k) { return this.attrs.get(k) ?? null; },
+            querySelector(sel) {
+                if (sel === '.blai-floor-badge-body') {
+                    return this.innerHTML.includes('class="blai-floor-badge-body"') ? { present: true } : null;
+                }
+                if (sel === '.blai-floor-badge-summary') {
+                    return this.innerHTML.includes('class="blai-floor-badge-summary"')
+                        ? { outerHTML: '<summary class="blai-floor-badge-summary">kept</summary>' }
+                        : null;
+                }
+                return null;
+            },
+            appendChild(frag) {
+                this.innerHTML += frag?.html || '';
+            },
+            remove() {},
+        };
+        const mesText = {
+            parentNode: null,
+            insertAdjacentElement() {},
+        };
+        const mesBlock = {
+            querySelector: (sel) => (sel === '.mes_text' ? mesText : null),
+            appendChild() {},
+        };
+        mesText.parentNode = mesBlock;
+        const mesNode = {
+            nodeType: 1,
+            matches: (sel) => sel === '.mes',
+            closest: (sel) => (sel === '.mes' ? mesNode : null),
+            getAttribute: (k) => (k === 'mesid' ? '0' : (k === 'is_user' ? 'false' : null)),
+            classList: { contains: () => false },
+            querySelector: (sel) => {
+                if (sel === '.blai-floor-badge') return badgeEl.innerHTML ? badgeEl : null;
+                if (sel === '.mes_block') return mesBlock;
+                return null;
+            },
+            appendChild() {},
+        };
+        globalThis.document = {
+            createElement: () => badgeEl,
+            querySelector: (sel) => (sel.includes('mesid="0"') ? mesNode : null),
+            querySelectorAll: () => [mesNode],
+            createRange() {
+                return {
+                    selectNodeContents() {},
+                    createContextualFragment(html) { return { html }; },
+                };
+            },
+        };
+
+        // Collapsed state: renders <summary> only, NO .blai-floor-badge-body HTML
+        ensureMessageFloorBadge(0, mesNode);
+        assert.ok(badgeEl.innerHTML.length > 0, 'floor badge mounted');
+        assert.ok(badgeEl.innerHTML.includes('blai-floor-badge-summary'), 'summary rendered');
+        assert.equal(badgeEl.innerHTML.includes('blai-floor-badge-body'), false, 'body deferred while collapsed');
+        assert.equal(badgeEl.__blaiBodyRendered, false);
+
+        // Expand state: materializeFloorBadgeBody populates .blai-floor-badge-body on demand
+        badgeEl.open = true;
+        materializeFloorBadgeBody(badgeEl);
+        assert.equal(badgeEl.__blaiBodyRendered, true);
+        assert.equal(badgeEl.innerHTML.includes('blai-floor-badge-body'), true, 'body rendered on expand');
+    } finally {
+        globalThis.document = prevDocument;
+    }
+});
+
+test('v1.4.11 Performance: Prompt channel cache, radar regex cache, and on-demand pinyin obfuscation invalidate and match accurately', async () => {
+    const settings = structuredClone(defaultSettings);
+    settings.logLevel = 0;
+    settings.promptChannelEnabled = true;
+    settings.crossFloorRadarEnabled = false;
+    settings.targetScopeTags = [];
+    settings.scopeTags = [];
+    settings.scopeExcludePatterns = [];
+    settings.rules = [
+        {
+            name: '缓存与按需拼音测试',
+            enabled: true,
+            subRules: [
+                {
+                    operator: 'word_delete',
+                    mode: 'text',
+                    rewriteMode: 'program',
+                    enabled: true,
+                    governance: { channel: 'prompt' },
+                    targets: ['暗自思忖'],
+                    replacements: [''],
+                },
+                {
+                    operator: 'ai_assisted',
+                    mode: 'text',
+                    rewriteMode: 'ai',
+                    enabled: true,
+                    targets: ['喉结上下滚动'],
+                },
+            ],
+        },
+    ];
+
+    initAppContext({
+        chat: [],
+        extension_settings: { [extensionName]: settings },
+        saveSettingsDebounced: () => {},
+        saveChatDebounced: () => {},
+    });
+    markRegexDirty(true);
+
+    const messages1 = [{ role: 'assistant', content: '他暗自思忖着接下来的计划。' }];
+    const res1 = applyPromptChannelToMessages(messages1, settings);
+    assert.equal(res1.modifiedCount, 1);
+    assert.equal(messages1[0].content, '他着接下来的计划。');
+
+    // Second call hits prompt cache and produces identical output
+    const messages2 = [{ role: 'assistant', content: '他暗自思忖着接下来的计划。' }];
+    const res2 = applyPromptChannelToMessages(messages2, settings);
+    assert.equal(res2.modifiedCount, 1);
+    assert.equal(messages2[0].content, '他着接下来的计划。');
+
+    // Modifying prompt rule invalidates prompt cache immediately
+    settings.rules[0].subRules[0].replacements = ['心里想着'];
+    markRegexDirty(true);
+    const messages3 = [{ role: 'assistant', content: '他暗自思忖着接下来的计划。' }];
+    applyPromptChannelToMessages(messages3, settings);
+    assert.equal(messages3[0].content, '他心里想着着接下来的计划。');
+
+    // Radar WeakMap cache hits & updates cleanly
+    const radar1 = scanGovernanceRadar('他看着她，喉结上下滚动。', settings);
+    const radar2 = scanGovernanceRadar('他看着她，喉结上下滚动。', settings);
+    assert.equal(radar1.totalHits, 1);
+    assert.equal(radar2.totalHits, 1);
+
+    // Warm lazy pinyin dependency and verify pinyin_plain obfuscation
+    const pinyinRules = [
+        {
+            name: '按需拼音',
+            enabled: true,
+            subRules: [
+                {
+                    operator: 'obfuscate',
+                    obfuscateMode: 'pinyin_plain',
+                    mode: 'text',
+                    rewriteMode: 'program',
+                    enabled: true,
+                    targets: ['敏感词'],
+                },
+            ],
+        },
+    ];
+    await warmActiveRuleDependencies(pinyinRules);
+    const { dataProcessors } = compileProcessors(pinyinRules, { channel: 'display' });
+    const out = applyScopedCompiledReplacements('测试敏感词过滤', dataProcessors, settings, {
+        channel: 'display',
+        hashSeed: 'test-lazy-pinyin',
+    });
+    assert.ok(out.includes('minganci'), `expected pinyin output, got ${out}`);
+});

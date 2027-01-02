@@ -4,6 +4,24 @@
 
 ---
 
+## [1.4.11] - 2027-01-02
+
+### 面向多插件共存环境的全面启动减负与运行期性能优化
+* **冷资源按需加载与 134KB 主面板懒挂载（`index.js`、`src/governance/obfuscateConfig.js`、`src/governance/obfuscate.js`、`src/rules/engine.js`、`src/ui/shell.js`、`src/ui/notifications.js`、`src/ui/fontScale.js`、`src/update/status.js`、`src/events.js`）**：
+  * 保持本地离线 `vendor/pinyin-pro` 完整不动，将 539KB 拼音谐音混淆库从首屏静态依赖解耦，仅当启用规则实际使用拼音/同音字混淆模式时动态加载并自动重投影；同时将深度净化、病句框、反馈、导览及规则/范围/预设面板交互模块改为首次打开工坊或对应标签页时按需 `import()`。
+  * 酒馆启动阶段仅挂载轻量的扩展设置入口与魔棒按钮，134KB 的 `templates/purifier.html` 延迟至首次打开工坊、透视弹窗、风险确认框或楼层跳规则时再挂载并初始化绑定；1.2MB 简繁词包恢复移出同步 `jQuery` 启动回调并消除重复 `ensureSettingsShape` 扫描。
+* **历史聊天只读打开（D2）、分帧角标投影与 `#N 楼` 抽屉明细懒渲染（C1）（`src/chat/cleanse.js`、`src/host/lifecycleEvents.js`、`src/presets/application.js`、`src/governance/floorBadge.js`）**：
+  * 打开/切换已有聊天或翻阅历史未建基线 Swipe 时默认保持只读（`establishBaseline: false`），不自动篡改旧楼层 `msg.mes`、不触发自动 `saveChat` 落盘与宿主重绘；新生成消息、用户主动修改规则/切换预设或点击楼层微调操作时仍正常建立基线并净化保存。
+  * 切换聊天挂载可追踪楼层角标时优先即时渲染最新 2 楼，其余楼层按 `requestAnimationFrame` 分帧渐进投影（再次切聊天自动取消旧批次）；折叠态 `<details class="blai-floor-badge">` 仅渲染单行 `<summary>` 并按签名缓存跳过重复拼装，点击展开时再按需实例化 `.blai-floor-badge-body` 明细 DOM。
+* **观察器减负、打字零干扰（B2）与流式净化节流 + 延迟开关（A1 + A2）（`src/dom/observer.js`、`src/clinic/chatSelection.js`、`src/clinic/events.js`、`src/dom/streaming.js`、`src/host/streaming.js`、`src/settings/defaults.js`、`src/settings/migration.js`、`templates/purifier.html`）**：
+  * `#chat` `MutationObserver` 移除 `characterData: true` 逐字回调，对无关节点变更直接短路并通过 `requestAnimationFrame` 合并同帧注入；人设保护切换由 `1000ms` 轮询改为事件驱动，小剧场探测放宽为轻量 ID 检查；聊天划词收录剥离独立模块并移除全局 `keyup` 与空闲 `scroll` 监听。
+  * `#send_textarea` 输入净化由全局 `input` 逐键捕获改为 `change` 提交态触发，且开启「跳过用户消息」时直接零开销短路。
+  * 流式显示净化增加 `~64ms` 节流与同会话富状态栏检测记忆化（A1），并在「范围 → 全局治理」新增可选开关「流式结束后再净化显示」（`deferStreamingDisplayCleanse`，默认关闭，开启后流式中途零二次 DOM 格式化，生成收尾一次性净化，A2）。
+* **全链路热路径缓存与面板渲染隔离（`src/scope/slicer.js`、`src/governance/promptChannel.js`、`src/governance/radar.js`、`src/governance/crossFloorRadar.js`、`src/rules/state.js`、`src/diff/view.js`、`styles/shell.css`）**：
+  * 为两级作用域切片、提示词通道组装（预编译处理器 + 256 条 LRU 缓存）、智能监控正则（`WeakMap` 缓存）、跨层复读楼层特征提取（64 楼缓存）及定向透视按钮注入补齐缓存与脏标记失效机制；移除全屏不透明工坊面板背后的冗余 `backdrop-filter: blur(20px)` 图层并为滚动工作区启用 `contain: layout style` 重排隔离。
+
+---
+
 ## [1.4.10] - 2026-12-29
 
 ### 彻底移除悬浮改写提示：将进度与「终止」键直接融入正文下方楼层监控条

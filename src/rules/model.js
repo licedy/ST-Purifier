@@ -12,7 +12,7 @@ import {
     OBFUSCATE_MODES,
     normalizeObfuscateMode,
     normalizeObfuscateSeparator,
-} from '../governance/obfuscate.js';
+} from '../governance/obfuscateConfig.js';
 
 export function normalizeRuleActivationWarning(value = '') {
     return String(value ?? '').trim();

@@ -3,29 +3,28 @@
 // to transform sensitive/blocked words via separator insertion, tone/plain pinyin, initials, or readable CJK+pinyin mix.
 
 import { pinyin } from '../../vendor/pinyin-pro/index.mjs';
+import {
+    DEFAULT_OBFUSCATE_MODE,
+    DEFAULT_OBFUSCATE_SEPARATOR,
+    OBFUSCATE_MODES,
+    isPinyinObfuscateMode,
+    normalizeObfuscateMode,
+    normalizeObfuscateSeparator,
+    obfuscateWithSeparator,
+    registerPinyinObfuscator,
+} from './obfuscateConfig.js';
 
-export const OBFUSCATE_MODES = [
-    'separator_dot',
-    'homophone_mix',
-    'pinyin_plain',
-    'pinyin_tone',
-    'pinyin_initial',
-];
-
-export const DEFAULT_OBFUSCATE_MODE = 'separator_dot';
-export const DEFAULT_OBFUSCATE_SEPARATOR = '·';
+export {
+    DEFAULT_OBFUSCATE_MODE,
+    DEFAULT_OBFUSCATE_SEPARATOR,
+    OBFUSCATE_MODES,
+    isPinyinObfuscateMode,
+    normalizeObfuscateMode,
+    normalizeObfuscateSeparator,
+    obfuscateWithSeparator,
+};
 
 const CJK_CHAR_REGEX = /[\u4e00-\u9fff]/u;
-
-export function normalizeObfuscateMode(mode) {
-    return OBFUSCATE_MODES.includes(mode) ? mode : DEFAULT_OBFUSCATE_MODE;
-}
-
-export function normalizeObfuscateSeparator(sep) {
-    const raw = String(sep ?? '');
-    if (raw === '') return DEFAULT_OBFUSCATE_SEPARATOR;
-    return raw.slice(0, 4);
-}
 
 function toCharSyllables(word, toneType = 'none') {
     const chars = Array.from(String(word ?? ''));
@@ -61,8 +60,7 @@ export function obfuscateMatchedWord(matchedText, config = {}) {
 
     switch (mode) {
         case 'separator_dot': {
-            if (chars.length <= 1) return `${text}${separator}`;
-            return chars.join(separator);
+            return obfuscateWithSeparator(text, separator);
         }
         case 'pinyin_plain': {
             return toCharSyllables(text, 'none').join('');
@@ -106,3 +104,5 @@ export function obfuscateMatchedWord(matchedText, config = {}) {
             return chars.length > 1 ? chars.join(separator) : text;
     }
 }
+
+registerPinyinObfuscator(obfuscateMatchedWord);

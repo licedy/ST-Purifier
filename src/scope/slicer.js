@@ -18,6 +18,49 @@ export function escapeScopeTagRegex(value = '') {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const TAG_TOKEN_REGEX_CACHE = new Map();
+const MAX_TAG_TOKEN_REGEX_CACHE = 64;
+const EXCLUDE_PATTERN_REGEX_CACHE = new Map();
+const MAX_EXCLUDE_PATTERN_REGEX_CACHE = 64;
+
+function getCachedTagTokenRegex(alternation) {
+    let cached = TAG_TOKEN_REGEX_CACHE.get(alternation);
+    if (cached) {
+        cached.lastIndex = 0;
+        return cached;
+    }
+    if (TAG_TOKEN_REGEX_CACHE.size >= MAX_TAG_TOKEN_REGEX_CACHE) {
+        const oldestKey = TAG_TOKEN_REGEX_CACHE.keys().next().value;
+        TAG_TOKEN_REGEX_CACHE.delete(oldestKey);
+    }
+    cached = new RegExp(`<\\s*(/?)\\s*(${alternation})(?=[\\s/>])([^<>]*?)>`, 'giu');
+    TAG_TOKEN_REGEX_CACHE.set(alternation, cached);
+    return cached;
+}
+
+function getCachedCompiledExcludeRegex(rawPattern, options = {}) {
+    const useZh = options.useZhVariantCompat === true ? 1 : 0;
+    const zhTw = useZh && options.zhVariantOptions?.tw !== false ? 1 : 0;
+    const zhHk = useZh && options.zhVariantOptions?.hk !== false ? 1 : 0;
+    const cacheKey = `${useZh}:${zhTw}:${zhHk}:${rawPattern}`;
+    if (EXCLUDE_PATTERN_REGEX_CACHE.has(cacheKey)) {
+        return EXCLUDE_PATTERN_REGEX_CACHE.get(cacheKey);
+    }
+    const compiled = compileRegexTarget(rawPattern, {
+        useZhVariantCompat: options.useZhVariantCompat === true,
+        zhVariantOptions: options.zhVariantOptions,
+    });
+    const value = compiled.ok
+        ? new RegExp(compiled.value.regex.source, compiled.value.regex.flags)
+        : null;
+    if (EXCLUDE_PATTERN_REGEX_CACHE.size >= MAX_EXCLUDE_PATTERN_REGEX_CACHE) {
+        const oldestKey = EXCLUDE_PATTERN_REGEX_CACHE.keys().next().value;
+        EXCLUDE_PATTERN_REGEX_CACHE.delete(oldestKey);
+    }
+    EXCLUDE_PATTERN_REGEX_CACHE.set(cacheKey, value);
+    return value;
+}
+
 export function mergeSortedRanges(ranges = []) {
     const valid = [];
     for (const range of Array.isArray(ranges) ? ranges : []) {
@@ -127,7 +170,7 @@ function normalizeTagEntryMap(tagEntries = []) {
  */
 export function collectAttributedTagRanges(text, tagEntries = [], options = {}) {
     const source = String(text ?? '');
-    if (!source) return [];
+    if (!source || !source.includes('<')) return [];
 
     const entryByLowerName = normalizeTagEntryMap(tagEntries);
     if (entryByLowerName.size === 0) return [];
@@ -137,7 +180,7 @@ export function collectAttributedTagRanges(text, tagEntries = [], options = {}) 
         .sort((left, right) => right.length - left.length)
         .map((name) => escapeScopeTagRegex(name))
         .join('|');
-    const tokenRegex = new RegExp(`<\\s*(/?)\\s*(${alternation})(?=[\\s/>])([^<>]*?)>`, 'giu');
+    const tokenRegex = getCachedTagTokenRegex(alternation);
 
     const tokens = [];
     let match;
@@ -294,12 +337,8 @@ export function collectExcludePatternRanges(text, excludePatterns = [], segments
 
     const compiledRegexes = [];
     for (const entry of activePatterns) {
-        const compiled = compileRegexTarget(entry.pattern, {
-            useZhVariantCompat: options.useZhVariantCompat === true,
-            zhVariantOptions: options.zhVariantOptions,
-        });
-        if (!compiled.ok) continue;
-        compiledRegexes.push(new RegExp(compiled.value.regex.source, compiled.value.regex.flags));
+        const cachedRegex = getCachedCompiledExcludeRegex(entry.pattern, options);
+        if (cachedRegex) compiledRegexes.push(cachedRegex);
     }
     if (compiledRegexes.length === 0) return [];
 

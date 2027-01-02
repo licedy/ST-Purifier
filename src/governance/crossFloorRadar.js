@@ -73,19 +73,27 @@ function getRecordText(entry) {
     return '';
 }
 
-export function extractEditableProse(text, settings = {}, options = {}) {
-    const source = String(text ?? '');
-    if (!source) return '';
-    const plan = resolveTwoLevelScopePlan(source, settings, {
-        allowUnclosedTarget: false,
-        allowUnclosedProtected: false,
-        useZhVariantCompat: options.useZhVariantCompat === true,
-        zhVariantOptions: options.zhVariantOptions,
-    });
-    if (!plan.editableRanges.length) return '';
-    return plan.editableRanges
-        .map((range) => source.slice(range.start, range.end))
-        .join('\n');
+const CROSS_FLOOR_PROSE_CACHE = new Map();
+const MAX_CROSS_FLOOR_PROSE_CACHE = 64;
+
+function buildCrossFloorScopeCacheSig(settings = {}, options = {}) {
+    const useZh = options.useZhVariantCompat === true ? 1 : 0;
+    const zhTw = useZh && options.zhVariantOptions?.tw !== false ? 1 : 0;
+    const zhHk = useZh && options.zhVariantOptions?.hk !== false ? 1 : 0;
+    const targetTags = Array.isArray(settings?.targetScopeTags)
+        ? settings.targetScopeTags.map((t) => (typeof t === 'string' ? t : `${t?.tagName || t?.startTag || ''}:${t?.enabled !== false ? 1 : 0}`)).join(',')
+        : '';
+    const scopeTags = Array.isArray(settings?.scopeTags)
+        ? settings.scopeTags.map((t) => `${t?.tagName || t?.startTag || ''}:${t?.enabled !== false ? 1 : 0}`).join(',')
+        : '';
+    const dismissed = Array.isArray(settings?.scopeTagBuiltinDismissed)
+        ? settings.scopeTagBuiltinDismissed.join(',')
+        : '';
+    const excludes = Array.isArray(settings?.scopeExcludePatterns)
+        ? settings.scopeExcludePatterns.map((p) => `${p?.pattern || ''}:${p?.enabled !== false ? 1 : 0}`).join(',')
+        : '';
+    const raw = `${useZh}:${zhTw}:${zhHk}|${settings?.scopeTagMode || 'protect'}|${settings?.twoLevelScopeMigrated === true ? 1 : 0}|${targetTags}|${scopeTags}|${dismissed}|${excludes}`;
+    return fnv1a32(raw).toString(36);
 }
 
 function stripDialogueRanges(prose = '') {
@@ -102,6 +110,50 @@ function stripDialogueRanges(prose = '') {
     }
     if (cursor < source.length) out += source.slice(cursor);
     return out;
+}
+
+function getCachedFloorAnalysis(text, settings = {}, options = {}, precomputedScopeSig = '') {
+    const source = String(text ?? '');
+    if (!source) {
+        return { prose: '', narration: '', opening: null, closing: null, motifsByMinLen: null };
+    }
+    const scopeSig = precomputedScopeSig || buildCrossFloorScopeCacheSig(settings, options);
+    const cacheKey = `${scopeSig}::${source}`;
+    if (CROSS_FLOOR_PROSE_CACHE.has(cacheKey)) {
+        const hit = CROSS_FLOOR_PROSE_CACHE.get(cacheKey);
+        CROSS_FLOOR_PROSE_CACHE.delete(cacheKey);
+        CROSS_FLOOR_PROSE_CACHE.set(cacheKey, hit);
+        return hit;
+    }
+
+    const plan = resolveTwoLevelScopePlan(source, settings, {
+        allowUnclosedTarget: false,
+        allowUnclosedProtected: false,
+        useZhVariantCompat: options.useZhVariantCompat === true,
+        zhVariantOptions: options.zhVariantOptions,
+    });
+    const prose = plan.editableRanges.length > 0
+        ? plan.editableRanges.map((range) => source.slice(range.start, range.end)).join('\n')
+        : '';
+    const narration = prose ? stripDialogueRanges(prose) : '';
+    const entry = {
+        prose,
+        narration,
+        opening: undefined,
+        closing: undefined,
+        motifsByMinLen: new Map(),
+    };
+
+    if (CROSS_FLOOR_PROSE_CACHE.size >= MAX_CROSS_FLOOR_PROSE_CACHE) {
+        const oldestKey = CROSS_FLOOR_PROSE_CACHE.keys().next().value;
+        CROSS_FLOOR_PROSE_CACHE.delete(oldestKey);
+    }
+    CROSS_FLOOR_PROSE_CACHE.set(cacheKey, entry);
+    return entry;
+}
+
+export function extractEditableProse(text, settings = {}, options = {}) {
+    return getCachedFloorAnalysis(text, settings, options).prose;
 }
 
 function normalizeComparisonText(text = '') {
@@ -127,8 +179,8 @@ function computeBigramJaccard(left = '', right = '') {
     return union > 0 ? intersection / union : 0;
 }
 
-function extractBoundaryClause(prose = '', side = 'start') {
-    const narration = stripDialogueRanges(prose);
+function extractBoundaryClauseFromNarration(narration = '', side = 'start') {
+    if (!narration) return null;
     const clauses = narration
         .split(CLAUSE_SPLIT_REGEX)
         .map((part) => part.trim())
@@ -140,6 +192,20 @@ function extractBoundaryClause(prose = '', side = 'start') {
         ? (side === 'end' ? `…${raw.slice(-26)}` : `${raw.slice(0, 26)}…`)
         : raw;
     return { raw, norm, display };
+}
+
+function getFloorOpeningClause(record) {
+    if (record.opening === undefined) {
+        record.opening = extractBoundaryClauseFromNarration(record.narration, 'start');
+    }
+    return record.opening;
+}
+
+function getFloorClosingClause(record) {
+    if (record.closing === undefined) {
+        record.closing = extractBoundaryClauseFromNarration(record.narration, 'end');
+    }
+    return record.closing;
 }
 
 function isBoundaryClauseSimilar(left, right, side = 'start') {
@@ -158,10 +224,9 @@ function isBoundaryClauseSimilar(left, right, side = 'start') {
     return computeBigramJaccard(sampleA, sampleB) >= BOUNDARY_JACCARD_THRESHOLD;
 }
 
-function extractNarrationMotifCandidates(prose = '', minMotifLen = MIN_MOTIF_CLAUSE_LEN) {
+function extractNarrationMotifCandidatesFromNarration(narration = '', minMotifLen = MIN_MOTIF_CLAUSE_LEN) {
     const minLen = Math.max(MIN_MOTIF_CLAUSE_LEN, Math.min(MAX_MOTIF_CLAUSE_LEN, Number(minMotifLen) || MIN_MOTIF_CLAUSE_LEN));
-    const narration = stripDialogueRanges(prose);
-    const pieces = narration
+    const pieces = String(narration ?? '')
         .split(SUB_CLAUSE_SPLIT_REGEX)
         .map((part) => part.trim())
         .filter(Boolean);
@@ -186,7 +251,17 @@ function extractNarrationMotifCandidates(prose = '', minMotifLen = MIN_MOTIF_CLA
             }
         }
     }
-    return candidates;
+    return [...candidates];
+}
+
+function getFloorMotifCandidates(record, minMotifLen = MIN_MOTIF_CLAUSE_LEN) {
+    const minLen = Math.max(MIN_MOTIF_CLAUSE_LEN, Math.min(MAX_MOTIF_CLAUSE_LEN, Number(minMotifLen) || MIN_MOTIF_CLAUSE_LEN));
+    if (record.motifsByMinLen?.has(minLen)) {
+        return record.motifsByMinLen.get(minLen);
+    }
+    const list = extractNarrationMotifCandidatesFromNarration(record.narration, minLen);
+    record.motifsByMinLen?.set(minLen, list);
+    return list;
 }
 
 /**
@@ -212,8 +287,9 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
     const targetMsg = chatMessages[targetIndex];
     if (!isAssistantRecord(targetMsg)) return empty;
 
-    const targetProse = extractEditableProse(getRecordText(targetMsg), settings, options);
-    if (!targetProse.trim()) return empty;
+    const scopeSig = buildCrossFloorScopeCacheSig(settings, options);
+    const targetRecord = getCachedFloorAnalysis(getRecordText(targetMsg), settings, options, scopeSig);
+    if (!targetRecord.prose.trim()) return empty;
 
     const cfg = resolveCrossFloorConfig(settings);
     const windowSize = Number.isInteger(options.windowSize) && options.windowSize > 0
@@ -233,21 +309,21 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
     for (let idx = targetIndex - 1; idx >= 0 && recentFloors.length < windowSize; idx--) {
         const candidate = chatMessages[idx];
         if (!isAssistantRecord(candidate)) continue;
-        const prose = extractEditableProse(getRecordText(candidate), settings, options);
-        if (!prose.trim()) continue;
+        const floorRecord = getCachedFloorAnalysis(getRecordText(candidate), settings, options, scopeSig);
+        if (!floorRecord.prose.trim()) continue;
         recentFloors.push({
             floorIndex: idx,
-            prose,
-            narration: stripDialogueRanges(prose),
-            opening: extractBoundaryClause(prose, 'start'),
-            closing: extractBoundaryClause(prose, 'end'),
+            prose: floorRecord.prose,
+            narration: floorRecord.narration,
+            opening: cfg.detectOpening ? getFloorOpeningClause(floorRecord) : null,
+            closing: cfg.detectClosing ? getFloorClosingClause(floorRecord) : null,
         });
     }
     if (recentFloors.length === 0) return empty;
 
     const items = [];
-    const curOpening = extractBoundaryClause(targetProse, 'start');
-    const curClosing = extractBoundaryClause(targetProse, 'end');
+    const curOpening = cfg.detectOpening ? getFloorOpeningClause(targetRecord) : null;
+    const curClosing = cfg.detectClosing ? getFloorClosingClause(targetRecord) : null;
     const boundaryCoveredNorms = [];
 
     if (cfg.detectOpening && curOpening) {
@@ -296,7 +372,7 @@ export function scanCrossFloorRepeats(chatMessages = [], targetIndex, settings =
 
     // Recurring narration motif detection across recent floors
     if (cfg.detectMotifs) {
-        const targetCandidates = [...extractNarrationMotifCandidates(targetProse, minMotifLen)];
+        const targetCandidates = getFloorMotifCandidates(targetRecord, minMotifLen);
         const matchedMotifs = [];
         for (const phrase of targetCandidates) {
             if (boundaryCoveredNorms.some((norm) => norm.includes(phrase))) continue;
@@ -423,12 +499,13 @@ export function maskCrossFloorRepeatsForPrompt(messages = [], settings = {}, opt
         : cfg.windowSize;
     const recent = assistantEntries.slice(-Math.min(assistantEntries.length, windowSize + 2));
 
+    const scopeSig = buildCrossFloorScopeCacheSig(settings, options);
     const analyzed = recent.map((item) => {
-        const prose = extractEditableProse(item.entry.content, settings, options);
+        const floorRecord = getCachedFloorAnalysis(item.entry.content, settings, options, scopeSig);
         return {
             ...item,
-            opening: cfg.detectOpening ? extractBoundaryClause(prose, 'start') : null,
-            closing: cfg.detectClosing ? extractBoundaryClause(prose, 'end') : null,
+            opening: cfg.detectOpening ? getFloorOpeningClause(floorRecord) : null,
+            closing: cfg.detectClosing ? getFloorClosingClause(floorRecord) : null,
         };
     });
 

@@ -19,10 +19,11 @@ import { requestManualAiRewriteForMessage, terminateAiRewriteForFloor } from '..
 import { getFloorAiRewriteStatus } from '../aiRewrite/state.js';
 import { inspectScopedFloorGovernance } from '../rules/engine.js';
 import { getOperatorDisplayLabel } from '../rules/model.js';
-import { openSubRuleEditorFromFloor } from '../rules/events.js';
+import { programRuntimeState } from '../rules/state.js';
 import { getZhVariantCompatOptions, isZhDictionaryReady } from '../zh/dictionary.js';
 import { scanGovernanceRadar } from './radar.js';
 import { resolveCrossFloorConfig, scanCrossFloorRepeats } from './crossFloorRadar.js';
+import { fnv1a32 } from './hash.js';
 import {
     addFloorIgnoredFingerprint,
     buildRadarHitFingerprint,
@@ -89,7 +90,7 @@ export function computeFloorDiagnosticSummary(chat, index, settings = {}) {
     const baselineForInspection = meta
         ? (meta.aiMes !== null ? meta.aiMes : meta.originalMes)
         : msg.mes;
-    const inspected = !isReverted
+    const inspected = (!isReverted && Boolean(meta))
         ? inspectScopedFloorGovernance(baselineForInspection, settings, {
             channel: 'display',
             hashSeed: `floor-${index}:${branchKey}`,
@@ -345,7 +346,7 @@ function renderAiPolishButtonsHtml(index, aiUi, isRunning = false) {
         + stopBtn;
 }
 
-function renderBadgeMarkup(index, summary) {
+function renderBadgeSummaryMarkup(index, summary) {
     const punctFixedCount = Number(summary.punctStats?.totalFixed) || 0;
     const totalPurified = summary.activeRuleHitCount + punctFixedCount;
     const isRunning = summary.aiStatus === 'running';
@@ -379,6 +380,19 @@ function renderBadgeMarkup(index, summary) {
         kickerHtml = `#${index}${sepHtml}${allParts.join(sepHtml)}`;
     }
 
+    const summaryDiffBtn = `<button type="button" class="blai-floor-open-diff blai-floor-summary-diff-btn" data-index="${index}" title="直接打开本楼对照透视">透视</button>`;
+    return `
+        <summary class="blai-floor-badge-summary">
+            <span class="blai-floor-badge-kicker${(!summary.isReverted && isRunning) ? ' is-running' : ''}">${kickerHtml}</span>
+            ${summaryDiffBtn}
+        </summary>
+    `;
+}
+
+function renderBadgeBodyMarkup(index, summary) {
+    const punctFixedCount = Number(summary.punctStats?.totalFixed) || 0;
+    const isRunning = summary.aiStatus === 'running';
+    const aiUi = resolveAiPolishUiState(summary.aiStatus, summary.aiStyleMode, summary.aiProgressText);
     const revertBtnLabel = summary.isReverted ? '恢复' : '撤回';
     const clearPinsBtn = summary.pinMutationCount > 0
         ? `<button type="button" class="blai-floor-clear-pins" data-index="${index}">重置(${summary.pinMutationCount})</button>`
@@ -387,14 +401,8 @@ function renderBadgeMarkup(index, summary) {
         ? `<div class="blai-floor-ai-error">${summary.aiStyleMode === 'targeted' ? '局部改写失败' : '全篇润色失败'}：${escapeHtml(summary.aiErrorMessage)}</div>`
         : '';
 
-    const summaryDiffBtn = `<button type="button" class="blai-floor-open-diff blai-floor-summary-diff-btn" data-index="${index}" title="直接打开本楼对照透视">透视</button>`;
-
     if (summary.isReverted) {
         return `
-            <summary class="blai-floor-badge-summary">
-                <span class="blai-floor-badge-kicker">${kickerHtml}</span>
-                ${summaryDiffBtn}
-            </summary>
             <div class="blai-floor-badge-body">
                 <div class="blai-floor-badge-toolbar">
                     <button type="button" class="blai-floor-toggle-revert" data-index="${index}">${revertBtnLabel}</button>
@@ -477,10 +485,6 @@ function renderBadgeMarkup(index, summary) {
         : '';
 
     return `
-        <summary class="blai-floor-badge-summary">
-            <span class="blai-floor-badge-kicker${isRunning ? ' is-running' : ''}">${kickerHtml}</span>
-            ${summaryDiffBtn}
-        </summary>
         <div class="blai-floor-badge-body">
             <div class="blai-floor-badge-toolbar">
                 ${renderAiPolishButtonsHtml(index, aiUi, isRunning)}
@@ -496,13 +500,95 @@ function renderBadgeMarkup(index, summary) {
     `;
 }
 
+function buildFloorBadgeInputSignature(chat, index, settings = {}) {
+    const msg = Array.isArray(chat) ? chat[index] : null;
+    if (!msg || typeof msg.mes !== 'string') return '';
+    const branchKey = getMessageDiffBranchKey(msg) || 'main';
+    const meta = getMessageDiffMeta(msg, branchKey);
+    const isReverted = isMessageDiffReverted(msg);
+    const aiStatusEntry = getFloorAiRewriteStatus(getCurrentChatIdentity(), index, branchKey);
+    const rawPins = msg?.extra?.blai_floor_pins?.[branchKey] || null;
+    const pinsSig = rawPins ? JSON.stringify(rawPins) : '';
+    const crossCfg = resolveCrossFloorConfig(settings);
+
+    let neighborHash = 0;
+    if (settings?.crossFloorRadarEnabled !== false && crossCfg.showInFloorBadge) {
+        let count = 0;
+        for (let idx = index - 1; idx >= 0 && count < crossCfg.windowSize; idx--) {
+            const prev = chat[idx];
+            if (!prev || prev.is_user === true || prev.is_system === true) continue;
+            if (typeof prev.mes === 'string' && prev.mes) {
+                neighborHash = (neighborHash * 31 + fnv1a32(prev.mes)) | 0;
+                count += 1;
+            }
+        }
+    }
+
+    const mesHash = fnv1a32(msg.mes).toString(36);
+    const origHash = meta?.originalMes ? fnv1a32(meta.originalMes).toString(36) : '';
+    const aiHash = meta?.aiMes ? fnv1a32(meta.aiMes).toString(36) : '';
+    const progHash = meta?.programMes ? fnv1a32(meta.programMes).toString(36) : '';
+
+    return [
+        programRuntimeState.compileVersion,
+        Array.isArray(settings?.rules) ? settings.rules.length : 0,
+        index,
+        branchKey,
+        `${msg.mes.length}:${mesHash}`,
+        `${origHash}:${aiHash}:${progHash}:${isReverted ? 1 : 0}`,
+        pinsSig,
+        `${aiStatusEntry?.status || 'idle'}:${aiStatusEntry?.styleMode || ''}:${aiStatusEntry?.progressText || ''}:${aiStatusEntry?.errorMessage || ''}`,
+        `${settings?.punctuationGovernanceEnabled !== false ? 1 : 0}:${settings?.cjkPunctuationNormalizeEnabled === true ? 1 : 0}:${settings?.crossFloorRadarEnabled !== false ? 1 : 0}:${settings?.zhVariantCompatEnabled === true ? 1 : 0}`,
+        `${crossCfg.windowSize}:${crossCfg.minMotifLen}:${crossCfg.maxMotifs}:${crossCfg.detectOpening ? 1 : 0}:${crossCfg.detectClosing ? 1 : 0}:${crossCfg.detectMotifs ? 1 : 0}:${crossCfg.showInFloorBadge ? 1 : 0}:${neighborHash}`,
+    ].join('|');
+}
+
+export function materializeFloorBadgeBody(badge) {
+    if (!badge || badge.__blaiBodyRendered === true) return false;
+    const index = Number(badge.getAttribute?.('data-index'));
+    if (!Number.isInteger(index) || index < 0) return false;
+    const { chat, extension_settings } = getAppContext();
+    const settings = extension_settings?.[extensionName] || {};
+    const summary = badge.__blaiSummary || computeFloorDiagnosticSummary(chat, index, settings);
+    if (!summary?.shouldRender) return false;
+
+    const bodyHtml = renderBadgeBodyMarkup(index, summary);
+    if (typeof badge.querySelector === 'function' && typeof badge.insertAdjacentHTML === 'function') {
+        badge.querySelector('.blai-floor-badge-body')?.remove?.();
+        badge.insertAdjacentHTML('beforeend', bodyHtml);
+    } else {
+        badge.innerHTML = renderBadgeSummaryMarkup(index, summary) + bodyHtml;
+    }
+    badge.__blaiSummary = summary;
+    badge.__blaiBodyRendered = true;
+    return true;
+}
+
+let lazyToggleDocumentRef = null;
+
+function ensureLazyFloorBadgeToggleBound() {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    if (lazyToggleDocumentRef === document) return;
+    lazyToggleDocumentRef = document;
+    document.addEventListener('toggle', (event) => {
+        const badge = event?.target;
+        if (!badge || !badge.open) return;
+        const isFloorBadge = badge.classList?.contains?.('blai-floor-badge')
+            || String(badge.className || '').split(/\s+/).includes('blai-floor-badge');
+        if (!isFloorBadge) return;
+        materializeFloorBadgeBody(badge);
+    }, true);
+}
+
 /**
  * Projects or removes the collapsible #N 楼净化明细 drawer on a tracked assistant message DOM node.
+ * Collapsed floors render only `<summary>` immediately (C1); `.blai-floor-badge-body` renders lazily on expand.
  * @param {number} index
  * @param {Element} messageNode
  */
 export function ensureMessageFloorBadge(index, messageNode) {
     if (!messageNode || !Number.isInteger(index) || index < 0) return;
+    ensureLazyFloorBadgeToggleBound();
     const { chat, extension_settings } = getAppContext();
     const settings = extension_settings?.[extensionName] || {};
     const existing = messageNode.querySelector('.blai-floor-badge');
@@ -515,19 +601,37 @@ export function ensureMessageFloorBadge(index, messageNode) {
         return;
     }
 
+    const inputSig = buildFloorBadgeInputSignature(chat, index, settings);
+    if (existing && inputSig && existing.__blaiInputSig === inputSig) {
+        if (existing.open && existing.__blaiBodyRendered !== true) {
+            materializeFloorBadgeBody(existing);
+        }
+        return;
+    }
+
     const summary = computeFloorDiagnosticSummary(chat, index, settings);
     if (!summary.shouldRender) {
         if (existing) existing.remove();
         return;
     }
 
-    const wasOpen = Boolean(existing?.open);
+    const wasOpen = Boolean(existing ? existing.open : false);
     const badge = existing || document.createElement('details');
+    const shouldRenderBodyNow = wasOpen || Boolean(badge.open);
     badge.className = 'blai-floor-badge';
     badge.setAttribute('data-index', String(index));
     badge.setAttribute('data-branch-key', String(summary.branchKey || 'main'));
-    badge.innerHTML = renderBadgeMarkup(index, summary);
-    if (wasOpen) badge.open = true;
+    badge.__blaiInputSig = inputSig;
+    badge.__blaiSummary = summary;
+
+    if (shouldRenderBodyNow) {
+        badge.innerHTML = renderBadgeSummaryMarkup(index, summary) + renderBadgeBodyMarkup(index, summary);
+        badge.__blaiBodyRendered = true;
+        badge.open = true;
+    } else {
+        badge.innerHTML = renderBadgeSummaryMarkup(index, summary);
+        badge.__blaiBodyRendered = false;
+    }
 
     if (!existing) {
         const mesBlock = messageNode.querySelector('.mes_block');
@@ -720,7 +824,11 @@ export function bindFloorBadgeEvents() {
             if (!msg) return;
             if (clearFloorPins(msg)) {
                 markHostChatDirtyFromIndex(index);
-                reconcileFloorAtIndex(index, { forceRecompute: true, refreshDom: true, allowClobberManual: true, saveChat: true });
+                if (getMessageDiffMeta(msg)) {
+                    reconcileFloorAtIndex(index, { forceRecompute: true, refreshDom: true, allowClobberManual: true, saveChat: true });
+                } else {
+                    queueIncrementalChatSave();
+                }
             }
             refreshBadgeAndDiffAtIndex(index);
         });
@@ -787,14 +895,21 @@ export function bindFloorBadgeEvents() {
             }
         });
 
-    // 9. Click rule name in floor drawer -> jump directly to editing that subrule
+    ensureLazyFloorBadgeToggleBound();
+
+    // 9. Click rule name in floor drawer -> lazily mount shell & jump directly to editing that subrule
     $(document)
         .off('click.blai-floor-jump-rule', '.blai-floor-jump-rule')
-        .on('click.blai-floor-jump-rule', '.blai-floor-jump-rule', function(e) {
+        .on('click.blai-floor-jump-rule', '.blai-floor-jump-rule', async function(e) {
             e.preventDefault();
             e.stopPropagation();
             const ruleIndex = Number($(this).attr('data-rule-index'));
             const subRuleIndex = Number($(this).attr('data-subrule-index'));
+            const [{ ensurePurifierPanelReady }, { openSubRuleEditorFromFloor }] = await Promise.all([
+                import('../events.js'),
+                import('../rules/events.js'),
+            ]);
+            await ensurePurifierPanelReady();
             openSubRuleEditorFromFloor(ruleIndex, subRuleIndex);
         });
 }

@@ -147,15 +147,110 @@ export function showResponsivePage(pageId = 'overview') {
     $popup.find('#blai-character-bind-toggle').attr('aria-expanded', 'false');
 }
 
-export async function setupUI(renderTemplate, templateDirectory) {
+const shellMountState = {
+    renderTemplate: null,
+    templateDirectory: '',
+    mountPromise: null,
+    mountedGeneration: 0,
+    callbackRanGeneration: new WeakMap(),
+    callbacks: new Set(),
+};
+
+export function isPurifierShellMounted() {
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        return Boolean(document.getElementById('blai-purifier-popup'));
+    }
+    if (typeof $ === 'function') {
+        return $('#blai-purifier-popup').length > 0;
+    }
+    return false;
+}
+
+function flushShellMountedCallbacks() {
+    const gen = shellMountState.mountedGeneration || 1;
+    for (const cb of shellMountState.callbacks) {
+        if (shellMountState.callbackRanGeneration.get(cb) === gen) continue;
+        shellMountState.callbackRanGeneration.set(cb, gen);
+        try {
+            cb();
+        } catch (err) {
+            logger.error('[shell] onPurifierShellMounted callback failed', err);
+        }
+    }
+}
+
+export function onPurifierShellMounted(callback) {
+    if (typeof callback !== 'function') return () => {};
+    shellMountState.callbacks.add(callback);
+    if (isPurifierShellMounted()) {
+        const gen = shellMountState.mountedGeneration || 1;
+        shellMountState.mountedGeneration = gen;
+        if (shellMountState.callbackRanGeneration.get(callback) !== gen) {
+            shellMountState.callbackRanGeneration.set(callback, gen);
+            try {
+                callback();
+            } catch (err) {
+                logger.error('[shell] onPurifierShellMounted immediate callback failed', err);
+            }
+        }
+    }
+    return () => {
+        shellMountState.callbacks.delete(callback);
+    };
+}
+
+export async function ensurePurifierShellMounted() {
+    if (isPurifierShellMounted()) {
+        if (!shellMountState.mountedGeneration) shellMountState.mountedGeneration = 1;
+        flushShellMountedCallbacks();
+        return true;
+    }
+    if (shellMountState.mountPromise) {
+        return shellMountState.mountPromise;
+    }
+    const { renderTemplate, templateDirectory } = shellMountState;
+    if (typeof renderTemplate !== 'function' || !templateDirectory) {
+        return false;
+    }
+    shellMountState.mountPromise = (async () => {
+        try {
+            const templateHtml = await renderTemplate(
+                templateDirectory,
+                'purifier',
+                { logoUrl: new URL('../../images/veridis-logo.png', import.meta.url).href },
+                false,
+                false,
+            );
+            if (!isPurifierShellMounted()) {
+                $('body').append(templateHtml);
+            }
+            shellMountState.mountedGeneration += 1;
+            updateLegacyPurifierWarning();
+            markRulesUiDirty(true);
+            markPresetsUiDirty(true);
+            annotateTauriMobileSurfaces();
+            flushShellMountedCallbacks();
+            return true;
+        } finally {
+            shellMountState.mountPromise = null;
+        }
+    })();
+    return shellMountState.mountPromise;
+}
+
+export async function setupUI(renderTemplate, templateDirectory, options = {}) {
     if (typeof renderTemplate !== 'function') {
         throw new TypeError('setupUI requires a SillyTavern template renderer');
     }
     if (typeof templateDirectory !== 'string' || !templateDirectory) {
         throw new TypeError('setupUI requires the current extension template directory');
     }
-    logger.debug('[setupUI] 开始初始化 UI');
+    logger.debug('[setupUI] 开始初始化轻量入口（面板模板按需懒挂载）');
     $('#blai-purifier-popup, #blai-rule-edit-modal, #blai-risk-confirm-modal, #blai-risk-info-modal, #blai-deep-clean-workspace, #blai-feedback-workspace, #blai-rule-transfer-modal, #blai-preset-import-choice-modal, #blai-rule-search-modal, #blai-scope-tags-modal, #blai-scope-tag-editor-modal, #blai-diff-modal, #blai-subrule-edit-modal, #blai-ai-prompt-modal, #blai-loading-overlay, .blai-toast').remove();
+
+    shellMountState.renderTemplate = renderTemplate;
+    shellMountState.templateDirectory = templateDirectory;
+    shellMountState.mountPromise = null;
 
     const ensureExtensionPanelEntry = () => {
         if ($('#blai-extension-settings-entry').length || !$('#extensions_settings').length) return;
@@ -184,17 +279,12 @@ export async function setupUI(renderTemplate, templateDirectory) {
     ensureExtensionPanelEntry();
     window.setTimeout(ensureExtensionPanelEntry, 500);
 
-    const templateHtml = await renderTemplate(
-        templateDirectory,
-        'purifier',
-        { logoUrl: new URL('../../images/veridis-logo.png', import.meta.url).href },
-        false,
-        false,
-    );
-    $('body').append(templateHtml);
-    updateLegacyPurifierWarning();
-    window.setTimeout(updateLegacyPurifierWarning, 800);
     markRulesUiDirty(true);
     markPresetsUiDirty(true);
-    annotateTauriMobileSurfaces();
+    syncViewportLayoutMode();
+    bindViewportLayoutWatcher();
+
+    if (options?.eagerMount === true) {
+        await ensurePurifierShellMounted();
+    }
 }

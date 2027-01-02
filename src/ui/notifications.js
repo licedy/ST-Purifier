@@ -1,4 +1,6 @@
 // Owns transient toast and shared risk-dialog presentation only, not their business decisions.
+import { ensurePurifierShellMounted } from './shell.js';
+
 export function showToast(message, description) {
     $('.blai-toast').remove();
     const themeMode = String($('#blai-purifier-popup').attr('data-theme') || 'auto');
@@ -21,9 +23,14 @@ export function showToast(message, description) {
     }, hasDescription ? 6000 : 2000);
 }
 
-export function showRiskConfirmModal(message) {
+export async function showRiskConfirmModal(message) {
+    await ensurePurifierShellMounted();
     return new Promise((resolve) => {
         const $modal = $('#blai-risk-confirm-modal');
+        if (!$modal.length) {
+            resolve(false);
+            return;
+        }
         const finish = (confirmed) => {
             $modal.hide().attr('aria-hidden', 'true');
             $('#blai-risk-confirm-cancel, #blai-risk-confirm-ok').off('.blaiRiskConfirm');
@@ -41,8 +48,10 @@ export function showRiskConfirmModal(message) {
     });
 }
 
-export function showRiskInfoModal(message) {
+export async function showRiskInfoModal(message) {
+    await ensurePurifierShellMounted();
     const $modal = $('#blai-risk-info-modal');
+    if (!$modal.length) return;
     const close = () => {
         $modal.hide().attr('aria-hidden', 'true');
         $('#blai-risk-info-close').off('.blaiRiskInfo');

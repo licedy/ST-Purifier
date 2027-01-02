@@ -105,6 +105,8 @@ function cleanupStrayDiffButtons(trackedSet) {
     cleanupStrayFloorBadges(trackedSet);
 }
 
+let lastCleanedTrackedKey = '';
+
 /**
  * 仅对最新 N 条可追踪消息定向注入差异按钮。
  * @param {number[]} [targetIndices=[]] 可选的定向消息索引。
@@ -113,12 +115,18 @@ function cleanupStrayDiffButtons(trackedSet) {
 export function injectDiffButtons(targetIndices = []) {
     const latest = getLatestTrackableDiffIndices();
     const latestSet = new Set(latest);
+    const hasExplicitTargets = Array.isArray(targetIndices) && targetIndices.length > 0;
+    const currentTrackedKey = latest.join(',');
 
-    const indices = Array.isArray(targetIndices) && targetIndices.length > 0
-        ? [...new Set(targetIndices.filter(index => latestSet.has(index)))]
+    const indices = hasExplicitTargets
+        ? [...new Set(targetIndices.filter((index) => latestSet.has(index)))]
         : latest;
 
-    cleanupStrayDiffButtons(latestSet);
+    if (!hasExplicitTargets || currentTrackedKey !== lastCleanedTrackedKey) {
+        cleanupStrayDiffButtons(latestSet);
+        lastCleanedTrackedKey = currentTrackedKey;
+    }
+
     for (const index of indices) {
         const node = getMessageDomNode(index);
         if (node) ensureMessageDiffButton(index, node);

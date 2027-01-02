@@ -21,10 +21,68 @@ import {
     extractLeadingClauseSubject,
     tokenizeNaturalClauses,
 } from '../governance/clauseSurgery.js';
-import { obfuscateMatchedWord } from '../governance/obfuscate.js';
+import {
+    getRegisteredPinyinObfuscator,
+    isPinyinObfuscateMode,
+    normalizeObfuscateMode,
+    obfuscateWithSeparator,
+    registerPinyinObfuscator,
+} from '../governance/obfuscateConfig.js';
 import { buildRuleHitFingerprint } from '../governance/floorPins.js';
 
 // Final Program and temporary streaming replacement owner; callers own mutation and persistence.
+
+let pinyinObfuscatorPromise = null;
+
+export async function ensurePinyinObfuscatorLoaded() {
+    const existing = getRegisteredPinyinObfuscator();
+    if (typeof existing === 'function') return existing;
+    if (!pinyinObfuscatorPromise) {
+        pinyinObfuscatorPromise = import('../governance/obfuscate.js')
+            .then((mod) => {
+                if (typeof mod?.obfuscateMatchedWord === 'function') {
+                    registerPinyinObfuscator(mod.obfuscateMatchedWord);
+                    return mod.obfuscateMatchedWord;
+                }
+                return null;
+            })
+            .catch((error) => {
+                pinyinObfuscatorPromise = null;
+                logger.warn('[净化工坊] 拼音混淆模块按需加载失败，降级使用插符避敏', error);
+                return null;
+            });
+    }
+    return pinyinObfuscatorPromise;
+}
+
+export function rulesNeedPinyinObfuscator(rules = []) {
+    const ruleList = Array.isArray(rules) ? rules : [];
+    for (let i = 0; i < ruleList.length; i++) {
+        const rule = ruleList[i];
+        if (!rule || rule.enabled === false) continue;
+        const subRules = Array.isArray(rule.subRules) ? rule.subRules : [];
+        for (let j = 0; j < subRules.length; j++) {
+            const sub = subRules[j];
+            if (!sub || typeof sub !== 'object' || sub.enabled === false) continue;
+            const gov = normalizeSubRuleGovernance(sub);
+            if (gov.operator === 'obfuscate' && isPinyinObfuscateMode(gov.obfuscateMode)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+export async function warmActiveRuleDependencies(rules = null) {
+    let targetRules = rules;
+    if (!Array.isArray(targetRules)) {
+        const { extension_settings } = getAppContext();
+        targetRules = extension_settings?.[extensionName]?.rules || [];
+    }
+    if (rulesNeedPinyinObfuscator(targetRules)) {
+        await ensurePinyinObfuscatorLoaded();
+    }
+}
 
 function escapeRegExpLiteral(value) {
     return String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -285,6 +343,9 @@ function compileReplacementProcessors(rules, options, includeAi) {
             const rawReplacements = Array.isArray(sub.replacements) ? [...sub.replacements] : [];
             const replacements = expandWeightedReplacements(rawReplacements, mode);
             const isObfuscate = governance.operator === 'obfuscate' && rewriteMode === 'program';
+            if (isObfuscate && isPinyinObfuscateMode(governance.obfuscateMode) && !getRegisteredPinyinObfuscator()) {
+                void ensurePinyinObfuscatorLoaded();
+            }
             const advanced = hasAdvancedGovernance(sub) || isObfuscate;
 
             if (mode === 'text') {
@@ -398,6 +459,23 @@ export function buildProcessors() {
     const surgeryCount = programRuntimeState.activeProcessors.filter((processor) => processor.kind === 'clause-surgery').length;
     logger.info(`规则处理器构建完成，共 ${programRuntimeState.activeProcessors.length} 个处理器（文本:${compiled.textTargetCount} | 分句手术:${surgeryCount} | 正则:${regexProcessorCount} | 简易:${simpleProcessorCount}）`);
     return programRuntimeState.activeProcessors;
+}
+
+export function buildPromptProcessors() {
+    if (!programRuntimeState.isPromptRegexDirty) {
+        return programRuntimeState.promptProcessors;
+    }
+    const { extension_settings } = getAppContext();
+    const settings = extension_settings[extensionName] || {};
+    const options = {
+        useZhVariantCompat: settings.zhVariantCompatEnabled === true && isZhDictionaryReady(settings),
+        zhVariantOptions: getZhVariantCompatOptions(settings),
+        channel: 'prompt',
+        warn: (message) => logger.warn(message),
+    };
+    programRuntimeState.promptProcessors = compileProcessors(settings.rules || [], options).dataProcessors;
+    programRuntimeState.isPromptRegexDirty = false;
+    return programRuntimeState.promptProcessors;
 }
 
 /**
@@ -514,10 +592,19 @@ export function applyStreamingProgram(originalText, choices) {
 
 export function resolveProcessorReplacement(proc, match, args = [], options = {}) {
     if (proc?.kind === 'obfuscate') {
-        return obfuscateMatchedWord(match, {
-            mode: proc.governance?.obfuscateMode,
-            separator: proc.governance?.obfuscateSeparator,
-        });
+        const mode = normalizeObfuscateMode(proc.governance?.obfuscateMode);
+        if (!isPinyinObfuscateMode(mode)) {
+            return obfuscateWithSeparator(match, proc.governance?.obfuscateSeparator);
+        }
+        const pinyinObfuscator = getRegisteredPinyinObfuscator();
+        if (typeof pinyinObfuscator === 'function') {
+            return pinyinObfuscator(match, {
+                mode,
+                separator: proc.governance?.obfuscateSeparator,
+            });
+        }
+        void ensurePinyinObfuscatorLoaded();
+        return obfuscateWithSeparator(match, proc.governance?.obfuscateSeparator);
     }
 
     if (proc?.kind === 'regex') {

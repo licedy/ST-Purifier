@@ -8,6 +8,7 @@ let installedSource = null;
 let updateState = null;
 let updateInFlight = false;
 let checkInFlight = false;
+let registeredCheckForUpdates = null;
 
 function makeElement(tagName, className, text = '') {
     const element = document.createElement(tagName);
@@ -226,17 +227,31 @@ async function updateAndReload() {
     }
 }
 
+function ensureCheckButtonAppended() {
+    const content = document.getElementById('blai-tools-version-content');
+    if (!content || content.querySelector('[data-update-action="check"]') || content.querySelector('[data-update-action="update"]')) return;
+    const button = makeElement('button', 'blai-tools-version-update-action', '检查版本');
+    button.type = 'button';
+    button.dataset.updateAction = 'check';
+    content.append(button);
+}
+
+export function projectUpdateStatusOnShellMount() {
+    if (updateState) {
+        projectUpdateSurfaces();
+    } else {
+        projectToolsVersion('需要时点击检查版本。');
+        projectFeedbackUpdateWarning();
+    }
+    if (typeof registeredCheckForUpdates === 'function') {
+        ensureCheckButtonAppended();
+    }
+}
+
 export function bindUpdateStatusEvents(checkForUpdates) {
-    const appendCheckButton = () => {
-        const content = document.getElementById('blai-tools-version-content');
-        if (!content || content.querySelector('[data-update-action="check"]')) return;
-        const button = makeElement('button', 'blai-tools-version-update-action', '检查版本');
-        button.type = 'button';
-        button.dataset.updateAction = 'check';
-        content.append(button);
-    };
+    registeredCheckForUpdates = checkForUpdates;
     projectToolsVersion('需要时点击检查版本。');
-    appendCheckButton();
+    ensureCheckButtonAppended();
     $(document).off('click', '#blai-tools-version-section [data-update-action="check"]').on('click', '#blai-tools-version-section [data-update-action="check"]', async function () {
         if (checkInFlight || updateInFlight || typeof checkForUpdates !== 'function') return;
         checkInFlight = true;
@@ -251,7 +266,7 @@ export function bindUpdateStatusEvents(checkForUpdates) {
             checkInFlight = false;
             this.disabled = false;
             this.textContent = '检查版本';
-            appendCheckButton();
+            ensureCheckButtonAppended();
         }
     });
     $(document).off('click', '#blai-tools-version-section [data-update-action="update"]').on('click', '#blai-tools-version-section [data-update-action="update"]', updateAndReload);

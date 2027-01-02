@@ -306,6 +306,8 @@
     border-radius: 0 !important;
     box-shadow: none !important;
     overflow: hidden !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     display: grid;
     grid-template-rows: 42px minmax(0, 1fr);
 }
@@ -333,6 +335,7 @@
     align-content: start !important;
     overscroll-behavior: contain !important;
     -webkit-overflow-scrolling: touch !important;
+    contain: layout style;
 }
 
 #blai-purifier-popup.blai-app-shell .page-panel.active {

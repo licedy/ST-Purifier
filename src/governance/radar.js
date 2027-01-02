@@ -14,18 +14,31 @@ function buildSnippet(source, start, end, radius = 14) {
     return `${prefix}${source.slice(left, start)}【${source.slice(start, end)}】${source.slice(end, right)}${suffix}`;
 }
 
+const SUBRULE_RADAR_REGEX_CACHE = new WeakMap();
+
 function compileSubRuleRadarPatterns(sub, options = {}) {
-    const mode = sub?.mode || 'text';
-    const targets = Array.isArray(sub?.targets) ? sub.targets.filter(Boolean) : [];
+    if (!sub || typeof sub !== 'object') return [];
+    const mode = sub.mode || 'text';
+    const rawTargets = Array.isArray(sub.targets) ? sub.targets : [];
+    const useZh = options.useZhVariantCompat === true;
+    const zhTw = useZh && options.zhVariantOptions?.tw !== false ? 1 : 0;
+    const zhHk = useZh && options.zhVariantOptions?.hk !== false ? 1 : 0;
+    const cacheSig = `${mode}|${useZh ? 1 : 0}|${zhTw}|${zhHk}|${rawTargets.join('\u0000')}`;
+    const cached = SUBRULE_RADAR_REGEX_CACHE.get(sub);
+    if (cached && cached.sig === cacheSig) {
+        return cached.patterns;
+    }
+
+    const targets = rawTargets.filter(Boolean);
     const patterns = [];
 
     for (const target of targets) {
         if (mode === 'text') {
-            const pat = buildTargetLiteralPattern(target, options.useZhVariantCompat === true, options.zhVariantOptions);
+            const pat = buildTargetLiteralPattern(target, useZh, options.zhVariantOptions);
             patterns.push(new RegExp(pat, 'gmu'));
         } else if (mode === 'simple') {
             try {
-                const pat = buildSimpleTargetPattern(target, options.useZhVariantCompat === true, options.zhVariantOptions);
+                const pat = buildSimpleTargetPattern(target, useZh, options.zhVariantOptions);
                 const regex = new RegExp(pat, 'gmu');
                 if (!regex.test('')) {
                     regex.lastIndex = 0;
@@ -36,7 +49,7 @@ function compileSubRuleRadarPatterns(sub, options = {}) {
             }
         } else if (mode === 'regex') {
             const compiled = compileRegexTarget(target, {
-                useZhVariantCompat: options.useZhVariantCompat === true,
+                useZhVariantCompat: useZh,
                 zhVariantOptions: options.zhVariantOptions,
             });
             if (compiled.ok) {
@@ -44,6 +57,7 @@ function compileSubRuleRadarPatterns(sub, options = {}) {
             }
         }
     }
+    SUBRULE_RADAR_REGEX_CACHE.set(sub, { sig: cacheSig, patterns });
     return patterns;
 }
 

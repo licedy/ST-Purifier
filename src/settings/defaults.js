@@ -407,6 +407,7 @@ export const defaultSettings = {
     },
     aiGuardOilPatterns: null,
     showFloorBadge: true,
+    deferStreamingDisplayCleanse: false,
     flavorFullPresetSeeded: false,
     purifierDefaultPackV2Applied: false,
     trackedDiffLimitDefault8Applied: false,

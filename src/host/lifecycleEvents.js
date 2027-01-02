@@ -3,15 +3,15 @@ import { getAppContext } from './appContext.js';
 import { streamingRuntimeState } from './streamingState.js';
 import { applyCharacterPresetBinding } from '../presets/application.js';
 import {
+    cancelPendingChatMaintenanceDom,
     performGlobalChatMaintenance,
     performIncrementalCleanse,
-    reconcileFloorAtIndex,
     getMessageIndexFromEvent,
 } from '../chat/cleanse.js';
 import { diffRuntimeState, refreshDiffViewer, resetDiffRuntimeState } from '../diff/state.js';
 import { isAssistantMessage } from '../diff/tracking.js';
-import { getMessageSwipeIndex, setCurrentSwipeText } from '../chat/messageBranch.js';
-import { clearMessageDiffMeta, deleteMessageDiffSwipe, getMessageDiffMeta, isMessageDiffReverted } from '../diff/messageMeta.js';
+import { setCurrentSwipeText } from '../chat/messageBranch.js';
+import { clearMessageDiffMeta, deleteMessageDiffSwipe, isMessageDiffReverted } from '../diff/messageMeta.js';
 import { queueIncrementalChatSave } from '../chat/persistence.js';
 import { markHostChatDirtyFromIndex } from '../integrations/tauriTavern.js';
 import { getCurrentCharacterContext, getCurrentChatIdentity } from './context.js';
@@ -23,6 +23,7 @@ import { initDomObserver, initPersonaProtectionObserver } from '../dom/observer.
 import { clearPendingShujukuRewrite, markLatestMessageShujukuRewritePending } from '../shujuku/realtime.js';
 import { handlePromptReadyGovernance } from '../governance/promptChannel.js';
 import { deleteMessageFloorPinsSwipe } from '../governance/floorPins.js';
+import { warmActiveRuleDependencies } from '../rules/engine.js';
 
 export function initRealtimeInterceptor() {
     generationLifecycle.configure({
@@ -275,27 +276,10 @@ export function bindHostLifecycleEvents() {
             });
         }
 
-        // Swipe navigation precedes any new generation; receipt/streaming owns finalization.
+        // Swipe navigation precedes any new generation; under D2 historical swipes remain read-only
+        // while projecting diff button & updating any open Diff viewer.
         projectDiffButtonFromPayload(index);
         refreshDiffViewer(index);
-
-        // If the user flipped to an existing historical swipe that has not yet been baselined/purified
-        // (and no new swipe generation started synchronously after MESSAGE_SWIPED), reconcile that swipe cleanly.
-        if (isAssistantMessage(msg) && !getMessageDiffMeta(msg) && !isMessageDiffReverted(msg)) {
-            const targetSwipeIdx = getMessageSwipeIndex(msg);
-            if (targetSwipeIdx >= 0) {
-                setTimeout(() => {
-                    const latestChat = getAppContext().chat;
-                    if (!Array.isArray(latestChat) || latestChat[index] !== msg) return;
-                    if (streamingRuntimeState.isStreamingGeneration === true || generationLifecycle.getActive()) return;
-                    if (getMessageSwipeIndex(msg) !== targetSwipeIdx) return;
-                    if (getMessageDiffMeta(msg) || isMessageDiffReverted(msg)) return;
-                    const text = typeof msg.mes === 'string' ? msg.mes.trim() : '';
-                    if (!text || text === '...') return;
-                    reconcileFloorAtIndex(index, { forceRecompute: false, refreshDom: true, saveChat: true });
-                }, 0);
-            }
-        }
     });
     if (event_types.MESSAGE_SWIPE_DELETED) eventSource.on(event_types.MESSAGE_SWIPE_DELETED, (payload) => {
         const messageId = Number.isInteger(payload?.messageId) && payload.messageId >= 0 ? payload.messageId : -1;
@@ -360,9 +344,11 @@ export function bindHostLifecycleEvents() {
             generationLifecycle.cancelActive('chat-changed');
             resetAiRewriteRuntimeState('chat-changed');
             clearPendingShujukuRewrite();
+            cancelPendingChatMaintenanceDom();
             resetDiffRuntimeState();
             resetStreamingProcessorInstallFailureState();
-            applyCharacterPresetBinding(true);
+            applyCharacterPresetBinding(true, { skipReconcile: true });
+            void warmActiveRuleDependencies();
             performGlobalChatMaintenance();
         });
     }

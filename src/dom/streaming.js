@@ -85,20 +85,27 @@ export function renderStreamingProgram(messageId, programText) {
     const { chat, getSillyTavernContext, applyStreamFadeIn } = getAppContext();
     const message = Array.isArray(chat) ? chat[messageId] : null;
     const surface = getMessageDomNode(messageId)?.querySelector('.mes_text');
-    if (!surface || !message) return;
-    if (containsCustomStatusBarSourceTag(programText) || containsCustomStatusBarSourceTag(message.mes)) return;
-    if (hasMountedRichStatusBarDom(surface)) return;
+    if (!surface || !message) return { rendered: false, hasRichStatusBar: false };
+    if (containsCustomStatusBarSourceTag(programText) || containsCustomStatusBarSourceTag(message.mes)) {
+        return { rendered: false, hasRichStatusBar: true };
+    }
+    if (hasMountedRichStatusBarDom(surface)) {
+        return { rendered: false, hasRichStatusBar: true };
+    }
 
     const { messageFormatting, powerUserSettings } = getSillyTavernContext();
     const formattedText = messageFormatting(
         programText, message.name, message.is_system, message.is_user, messageId, {}, false,
     );
-    if (surface.innerHTML === formattedText) return;
-    if (containsRichTemplateMarkup(formattedText)) return;
+    if (surface.innerHTML === formattedText) return { rendered: false, hasRichStatusBar: false };
+    if (containsRichTemplateMarkup(formattedText)) {
+        return { rendered: false, hasRichStatusBar: true };
+    }
 
     if (powerUserSettings.stream_fade_in) {
         applyStreamFadeIn(surface, formattedText);
     } else {
         surface.innerHTML = formattedText;
     }
+    return { rendered: true, hasRichStatusBar: false };
 }

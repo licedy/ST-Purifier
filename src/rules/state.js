@@ -5,7 +5,10 @@ import { markPresetsUiDirty } from '../presets/state.js';
 export const programRuntimeState = {
     activeProcessors: [],
     streamingProcessors: [],
+    promptProcessors: [],
     isRegexDirty: true,
+    isPromptRegexDirty: true,
+    compileVersion: 0,
 };
 
 // Owns the transient Rules UI/editor session independently of the Program cache.
@@ -34,6 +37,10 @@ export const rulesUiState = {
 
 export function markRegexDirty(dirty = true) {
     programRuntimeState.isRegexDirty = dirty;
+    if (dirty) {
+        programRuntimeState.isPromptRegexDirty = true;
+        programRuntimeState.compileVersion += 1;
+    }
 }
 
 export function markRulesUiDirty(dirty = true) {

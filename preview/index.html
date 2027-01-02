@@ -104,7 +104,7 @@
   <main>
     <header>
       <h1 id="plugin-name">净化工坊（ST-Purifier）</h1>
-      <span class="version" id="plugin-version">v1.4.10</span>
+      <span class="version" id="plugin-version">v1.4.11</span>
     </header>
 
     <section>
@@ -117,6 +117,7 @@
     <section>
       <h2>最近更新记录</h2>
       <ul>
+        <li><strong>1.4.11（2027-01-02）</strong>：面向 TauriTavern 多插件共存环境的全面启动与运行期性能提速——<code>vendor/pinyin-pro</code>（539KB）与冷门工作台模块按需动态加载、134KB 主面板 HTML 延迟至首次打开时挂载（启动仅注入扩展入口与魔棒按钮）、1.2MB 简繁词包移出同步回调异步恢复；打开/切换历史聊天与翻阅旧 Swipe 默认只读不改写不触发自动存盘，可追踪楼层角标按帧渐进投影且折叠态仅渲染单行 <code>&lt;summary&gt;</code>（点击展开时再实例化抽屉明细）；聊天 DOM 观察器移除 <code>characterData</code> 高频监听并按 <code>requestAnimationFrame</code> 合并，人设监测改为事件驱动，<code>#send_textarea</code> 改为提交态触发实现打字零抖动；流式显示净化加入 <code>64ms</code> 节流与状态栏会话缓存，并在「范围」页新增可选开关「流式结束后再净化显示」；补齐全链路作用域切片、提示词通道、智能监控正则与跨层特征 LRU 缓存及全屏面板 GPU 渲染隔离。</li>
         <li><strong>1.4.10（2026-12-29）</strong>：彻底移除 AI 改写 / 全篇润色进行中的所有屏幕悬浮进度提示（不再有任何遮挡屏幕的悬浮条或蓝底进度弹窗），改为直接集成到正文下方的楼层监控条内——实时显示 <code>改写中… / 润色中… / 改写中 1/2… / 改写重试 1/2…</code>，并在其后紧跟行内 <code>终止</code> 按钮（不误触展开抽屉、点击即刻中止当前 AI 请求并恢复监控条状态，展开后的操作栏同步提供 <code>终止</code> 按钮），全程零遮挡阅读。</li>
         <li><strong>1.4.9（2026-12-29）</strong>：全面优化 AI 改写 / 全篇润色进行中的进度提示体验——彻底替换原顶部醒目大块蓝底 <code>toastr</code> 弹窗，改为停靠右下角输入栏上方的主题自适应单行轻量磨砂微条（约 28px 高、零遮挡正文），展示 3.2 秒后自动静默收起为半透明低存在感极简小角标（点击随时展开查看或点 <code>终止</code> / <code>×</code>，进度更新与重试就地刷新不重弹、点击 <code>×</code> 隐藏后后台继续改写且本轮不再弹出）；同步收窄精简完成提示尺寸并将常规成功提示停留时间缩短至 2.4 秒。</li>
         <li><strong>1.4.8（2026-12-25）</strong>：修复 <strong>TauriTavern 2.5（托管虚拟化 ChatSurface）+ 酒馆助手（JS-Slash-Runner）+ 柏宝箱（BaiBai Toolkit v1.6.11）</strong> 共存时的两大渲染冲突——移除检测到柏宝箱时对 <code>CHARACTER_MESSAGE_RENDERED</code> 的强制广播，严禁在托管 ChatSurface 下因柏宝箱补发渲染事件唤醒 <code>&lt;newspaper&gt;</code> 等外部状态栏脚本产生双份卡片或裸露在 <code>#curEditTextarea</code> 上方（同步扩展编辑态与 <code>.mes_block</code> 外层重复节点清理）；在非静默刷新时向酒馆助手精准派发私有事件 <code>TH_REQUEST_RENDER_MESSAGE</code>，并在 TauriTavern 2.5 托管 ChatSurface 模式下延迟一帧 + 80ms 检测仍未挂载真实 <code>&lt;iframe&gt;</code> 的完整 HTML 文档 <code>&lt;pre&gt;</code>（不误判无 <code>&lt;iframe&gt;</code> 的裸 <code>.TH-render</code> 折叠壳、排除编辑态与生成中、带 1200ms 同楼层防抖冷却），自动调用宿主 <code>redisplayChat({ startIndex, fade: false })</code> 局部补渲变量状态栏，彻底防止爆成原始代码。</li>

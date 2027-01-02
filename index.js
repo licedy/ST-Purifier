@@ -6,9 +6,10 @@ import { user_avatar } from "../../../personas.js";
 import { world_info, worldInfoCache } from "../../../world-info.js";
 import { applyStreamFadeIn } from "../../../util/stream-fadein.js";
 
-import { aiRewritePromptProtocolVersion, defaultAiRewriteSettings, defaultSettings, extensionName, modifiedExtensionName, legacyExtensionName, normalizeAiSamplingSettings, normalizeDiffTrackedMessageLimit } from './src/settings/defaults.js';
+import { extensionName } from './src/settings/defaults.js';
 import { initAppContext } from './src/host/appContext.js';
 import { markRulesDataDirty } from './src/rules/state.js';
+import { warmActiveRuleDependencies } from './src/rules/engine.js';
 import { logger } from './src/log.js';
 import { bindEvents } from './src/events.js';
 import { initRealtimeInterceptor } from './src/host/lifecycleEvents.js';
@@ -16,16 +17,12 @@ import { setupUI } from './src/ui/shell.js';
 import { updateToolbarUI } from './src/presets/view.js';
 import { applyCharacterPresetBinding } from './src/presets/application.js';
 import { showRiskConfirmModal } from './src/ui/notifications.js';
-import { cleanupInvalidPresetBindings } from './src/presets/bindings.js';
 import { performGlobalChatMaintenance } from './src/chat/cleanse.js';
-import { buildPresetEntry, getCurrentPresetAiRewriteSettings, getPresetAiRewriteSettings, getPresetRules } from './src/presets/model.js';
-import { normalizeRuleActivationSafety } from './src/rules/model.js';
-import { mergeScopeTagsWithBuiltins, normalizeOptionalXmlTagNameInput, normalizeScopeTagBuiltinDismissedList, normalizeScopeTagCollapsedGroupList, normalizeScopeTagGroupList } from './src/scope/model.js';
 import { isTauriTavernHost, waitForTauriTavernReady } from './src/integrations/tauriTavern.js';
 import { isBaiBaiToolkitInstalled } from './src/integrations/baiBai.js';
 import { isLoreFrameInstalled } from './src/integrations/loreFrame.js';
-import { normalizeZhVariantSettings, restoreZhDictionaryPackageFromCache } from './src/zh/dictionary.js';
-import { createDefaultSettings, ensureSettingsShape, maybeCopyLegacySettings, maybeImportModifiedSettingsIntoSharedNamespace, migrateOldData, needsCustomGlobalPromptMigrationConfirmation, resolveCustomGlobalPromptMigration } from './src/settings/migration.js';
+import { isZhDictionaryReady, restoreZhDictionaryPackageFromCache } from './src/zh/dictionary.js';
+import { createDefaultSettings, maybeCopyLegacySettings, maybeImportModifiedSettingsIntoSharedNamespace, migrateOldData, needsCustomGlobalPromptMigrationConfirmation, resolveCustomGlobalPromptMigration } from './src/settings/migration.js';
 import { syncComposerButtonScript } from './src/aiRewrite/composerButton.js';
 import { readExtensionManifest } from './src/host/extensionManifest.js';
 import { resolveExtensionIdentity } from './src/host/extensionIdentity.js';
@@ -133,8 +130,7 @@ jQuery(() => {
 
     maybeImportModifiedSettingsIntoSharedNamespace();
     maybeCopyLegacySettings();
-    migrateOldData();
-    ensureSettingsShape();
+    migrateOldData({ skipDictionaryRestore: true });
 
     const boot = async () => {
         if (isBooted) return;
@@ -145,14 +141,25 @@ jQuery(() => {
         if (isBaiBaiToolkitInstalled()) logger.info('[净化工坊] 已启用柏宝箱兼容层');
         if (isLoreFrameInstalled()) logger.info('[净化工坊] 已启用 LoreFrame 兼容层');
         await setupUI(extensionsModule.renderExtensionTemplateAsync, templateDirectory);
-        const aiRewrite = extension_settings[extensionName].aiRewrite;
+        const currentSettings = extension_settings[extensionName];
+        if (currentSettings?.zhVariantCompatEnabled === true && !isZhDictionaryReady(currentSettings)) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            if (!restoreZhDictionaryPackageFromCache(currentSettings)) {
+                currentSettings.zhVariantCompatEnabled = false;
+                saveSettingsDebounced();
+            } else {
+                markRulesDataDirty({ rulesUi: true, presetsUi: false });
+            }
+        }
+        await warmActiveRuleDependencies(currentSettings?.rules);
+        const aiRewrite = currentSettings.aiRewrite;
         if (needsCustomGlobalPromptMigrationConfirmation(aiRewrite)) {
             const accepted = await showRiskConfirmModal('【净化工坊】的全局提示词写法已经更新。检测到你当前使用的是自定义提示词，是否应用新版默认全局提示词？');
             resolveCustomGlobalPromptMigration(aiRewrite, accepted);
             saveSettingsDebounced();
         }
         bindEvents();
-        await loadLocalUpdateVersion();
+        void loadLocalUpdateVersion();
         bindUpdateStatusEvents(async () => {
             const versionInfo = await captureVeridisCommit();
             await initializeUpdateStatus({
@@ -160,10 +167,11 @@ jQuery(() => {
                 isGlobal: extensionsModule.extensionTypes[veridisExternalId] === 'global',
             });
         });
-        syncComposerButtonScript(extension_settings[extensionName].showComposerAiRewriteButton);
+        syncComposerButtonScript(currentSettings.showComposerAiRewriteButton);
         initRealtimeInterceptor();
         updateToolbarUI();
-        applyCharacterPresetBinding(true);
+        applyCharacterPresetBinding(true, { skipReconcile: true });
+        await warmActiveRuleDependencies(extension_settings[extensionName]?.rules);
         performGlobalChatMaintenance();
         logger.info('[净化工坊] 启动初始化完成');
         // The host already checks extension updates. Do not occupy another same-origin

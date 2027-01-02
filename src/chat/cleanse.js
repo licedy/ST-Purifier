@@ -22,7 +22,13 @@ import {
 } from '../diff/messageMeta.js';
 import { maintainDiffRetention } from '../diff/retention.js';
 import { markHostChatDirtyFromIndex } from '../integrations/tauriTavern.js';
-import { applyScopedReplacements, buildProcessors } from '../rules/engine.js';
+import {
+    applyScopedReplacements,
+    buildProcessors,
+    ensurePinyinObfuscatorLoaded,
+    rulesNeedPinyinObfuscator,
+} from '../rules/engine.js';
+import { getRegisteredPinyinObfuscator } from '../governance/obfuscateConfig.js';
 import { markRulesDataDirty } from '../rules/state.js';
 import { queueIncrementalChatSave } from './persistence.js';
 import { markLatestMessageShujukuRewritePending } from '../shujuku/realtime.js';
@@ -30,6 +36,17 @@ import { recordAiRewriteDebug } from '../aiRewrite/debug.js';
 import { refreshMessageDisplay } from './display.js';
 import { normalizeScopedCjkPunctuation } from '../governance/cjkPunctuation.js';
 import { getFloorPinState } from '../governance/floorPins.js';
+
+let pendingMaintenanceRafId = 0;
+let pendingMaintenanceToken = 0;
+
+export function cancelPendingChatMaintenanceDom() {
+    pendingMaintenanceToken += 1;
+    if (pendingMaintenanceRafId && typeof globalThis.cancelAnimationFrame === 'function') {
+        globalThis.cancelAnimationFrame(pendingMaintenanceRafId);
+    }
+    pendingMaintenanceRafId = 0;
+}
 
 /**
  * 从事件负载中解析消息索引。
@@ -196,8 +213,10 @@ export function cleanseMessageDataAtIndex(index, options = {}) {
  */
 export function reconcileFloorAtIndex(index, options = {}) {
     const {
+        establishBaseline = false,
         forceRecompute = false,
         refreshDom = true,
+        skipDiffButtonProject = false,
         allowClobberManual = false,
         saveChat = false,
     } = options;
@@ -207,8 +226,10 @@ export function reconcileFloorAtIndex(index, options = {}) {
     if (!isAssistantMessage(msg) || typeof msg.mes !== 'string') return false;
     if (isMessageDiffReverted(msg)) {
         if (refreshDom) {
-            const node = getMessageDomNode(index);
-            if (node) ensureMessageDiffButton(index, node);
+            if (!skipDiffButtonProject) {
+                const node = getMessageDomNode(index);
+                if (node) ensureMessageDiffButton(index, node);
+            }
             refreshDiffViewer(index);
         }
         return false;
@@ -218,8 +239,16 @@ export function reconcileFloorAtIndex(index, options = {}) {
     const branchKey = getMessageDiffBranchKey(msg);
     const meta = getMessageDiffMeta(msg, branchKey);
     const beforeDisplayText = msg?.extra?.display_text ?? msg?.mes;
+    const shouldEstablishBaseline = establishBaseline === true || forceRecompute === true;
 
     if (!meta) {
+        if (!shouldEstablishBaseline) {
+            if (refreshDom && !skipDiffButtonProject) {
+                const node = getMessageDomNode(index);
+                if (node) ensureMessageDiffButton(index, node);
+            }
+            return false;
+        }
         const dataChanged = cleanseMessageDataAtIndex(index, {
             diffSourceMes: msg.mes,
             explicitRecleanse: false,
@@ -227,15 +256,17 @@ export function reconcileFloorAtIndex(index, options = {}) {
         const displayChanged = beforeDisplayText !== (msg?.extra?.display_text ?? msg?.mes);
         if (refreshDom) {
             if (displayChanged) refreshMessageDisplay(index, { emitRenderedEvent: 'auto' });
-            const node = getMessageDomNode(index);
-            if (node) ensureMessageDiffButton(index, node);
+            if (!skipDiffButtonProject) {
+                const node = getMessageDomNode(index);
+                if (node) ensureMessageDiffButton(index, node);
+            }
         }
         if (saveChat && dataChanged) queueIncrementalChatSave();
         return dataChanged;
     }
 
     if (!forceRecompute) {
-        if (refreshDom) {
+        if (refreshDom && !skipDiffButtonProject) {
             const node = getMessageDomNode(index);
             if (node) ensureMessageDiffButton(index, node);
         }
@@ -245,8 +276,10 @@ export function reconcileFloorAtIndex(index, options = {}) {
     // Do not silently clobber a floor that the user manually edited directly in SillyTavern's message editor.
     if (!allowClobberManual && msg.mes !== meta.programMes) {
         if (refreshDom) {
-            const node = getMessageDomNode(index);
-            if (node) ensureMessageDiffButton(index, node);
+            if (!skipDiffButtonProject) {
+                const node = getMessageDomNode(index);
+                if (node) ensureMessageDiffButton(index, node);
+            }
             refreshDiffViewer(index);
         }
         return false;
@@ -321,8 +354,10 @@ export function reconcileFloorAtIndex(index, options = {}) {
     const displayChanged = beforeDisplayText !== (msg?.extra?.display_text ?? msg?.mes);
     if (refreshDom) {
         if (displayChanged) refreshMessageDisplay(index, { emitRenderedEvent: 'auto' });
-        const node = getMessageDomNode(index);
-        if (node) ensureMessageDiffButton(index, node);
+        if (!skipDiffButtonProject) {
+            const node = getMessageDomNode(index);
+            if (node) ensureMessageDiffButton(index, node);
+        }
     }
     refreshDiffViewer(index);
     if (saveChat && changed) queueIncrementalChatSave();
@@ -331,19 +366,41 @@ export function reconcileFloorAtIndex(index, options = {}) {
 
 /**
  * Reconciles all tracked assistant floors in the current chat window against active rules & pins.
- * @param {{ forceRecompute?: boolean, refreshDom?: boolean }} [options={}]
+ * @param {{ establishBaseline?: boolean, forceRecompute?: boolean, refreshDom?: boolean }} [options={}]
  * @returns {number} Number of floors whose text or metadata changed.
  */
 export function reconcileTrackedChatFloors(options = {}) {
     if (streamingRuntimeState.isStreamingGeneration === true) return 0;
-    const { forceRecompute = false, refreshDom = true } = options;
+    const {
+        establishBaseline = false,
+        forceRecompute = false,
+        refreshDom = true,
+    } = options;
+    if (refreshDom || forceRecompute || establishBaseline) {
+        cancelPendingChatMaintenanceDom();
+    }
+    const { extension_settings } = getAppContext();
+    const currentRules = extension_settings?.[extensionName]?.rules;
+    if (forceRecompute && rulesNeedPinyinObfuscator(currentRules) && !getRegisteredPinyinObfuscator()) {
+        void ensurePinyinObfuscatorLoaded().then((loadedFn) => {
+            if (typeof loadedFn === 'function') {
+                reconcileTrackedChatFloors({ establishBaseline, forceRecompute: true, refreshDom });
+            }
+        });
+    }
     if (forceRecompute) markRulesDataDirty();
     buildProcessors();
     const indices = getLatestTrackableDiffIndices();
     let changedFloors = 0;
 
     for (const index of indices) {
-        if (reconcileFloorAtIndex(index, { forceRecompute, refreshDom, saveChat: false })) {
+        if (reconcileFloorAtIndex(index, {
+            establishBaseline,
+            forceRecompute,
+            refreshDom,
+            skipDiffButtonProject: refreshDom,
+            saveChat: false,
+        })) {
             changedFloors += 1;
         }
     }
@@ -453,16 +510,54 @@ export function performIncrementalCleanse(payload, options = {}) {
 }
 
 /**
- * 迁移当前聊天的旧差异元数据，并对追踪窗口内尚未建立基线的历史楼层即时执行无损基线净化与角标挂载。
+ * 迁移当前聊天的旧差异元数据，并按 D2 策略默认以只读方式分帧挂载可追踪历史楼层角标与透视按钮（不主动篡改未建基线的旧消息或触发存盘）。
+ * @param {{ establishBaseline?: boolean, syncDom?: boolean }} [options={}]
  * @returns {void}
  */
-export function performGlobalChatMaintenance() {
-    logger.info(`[performGlobalChatMaintenance] 当前聊天维护开始`);
+export function performGlobalChatMaintenance(options = {}) {
+    logger.info('[performGlobalChatMaintenance] 当前聊天维护开始');
+    cancelPendingChatMaintenanceDom();
+    const establishBaseline = options.establishBaseline === true;
     markRulesDataDirty();
     const { chat } = getAppContext();
     if (migrateChatDiffMetadata(chat, getCurrentChatMetadata())) {
         markHostChatDirtyFromIndex(0);
         queueIncrementalChatSave();
     }
-    reconcileTrackedChatFloors({ forceRecompute: false, refreshDom: true });
+
+    if (establishBaseline || options.syncDom === true || typeof globalThis.requestAnimationFrame !== 'function') {
+        reconcileTrackedChatFloors({ establishBaseline, forceRecompute: false, refreshDom: true });
+        return;
+    }
+
+    if (streamingRuntimeState.isStreamingGeneration === true) return;
+    buildProcessors();
+    maintainDiffRetention();
+    const indices = getLatestTrackableDiffIndices();
+    if (indices.length === 0) {
+        injectDiffButtons();
+        return;
+    }
+
+    // Immediate projection for the 2 newest visible floors at the bottom of the chat; older floors chunked across frames.
+    const immediateIndices = indices.slice(-2);
+    const deferredQueue = indices.slice(0, -2);
+    injectDiffButtons(immediateIndices);
+
+    if (deferredQueue.length === 0) return;
+
+    const token = ++pendingMaintenanceToken;
+    const step = () => {
+        if (token !== pendingMaintenanceToken) return;
+        pendingMaintenanceRafId = 0;
+        if (streamingRuntimeState.isStreamingGeneration === true) return;
+        const batch = deferredQueue.splice(Math.max(0, deferredQueue.length - 2), 2);
+        if (batch.length > 0) {
+            injectDiffButtons(batch);
+        }
+        if (deferredQueue.length > 0 && token === pendingMaintenanceToken) {
+            pendingMaintenanceRafId = globalThis.requestAnimationFrame(step);
+        }
+    };
+    pendingMaintenanceRafId = globalThis.requestAnimationFrame(step);
 }

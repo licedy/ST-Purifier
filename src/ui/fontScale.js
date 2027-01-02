@@ -6,6 +6,15 @@ export function normalizeUiFontScale(value) {
     return Number.isFinite(number) ? Math.min(1.6, Math.max(1, Math.round(number * 10) / 10)) : 1;
 }
 
+export function applyUiFontScaleVariables() {
+    if (typeof document === 'undefined' || !document.documentElement?.style) return;
+    const { extension_settings } = getAppContext();
+    const settings = extension_settings?.[extensionName];
+    if (!settings) return;
+    document.documentElement.style.setProperty('--blai-ui-font-scale', String(normalizeUiFontScale(settings.uiFontScale)));
+    document.documentElement.style.setProperty('--blai-diff-font-scale', String(normalizeUiFontScale(settings.diffFontScale)));
+}
+
 export function bindUiFontScaleEvents() {
     const { extension_settings, saveSettingsDebounced } = getAppContext();
     const settings = extension_settings[extensionName];

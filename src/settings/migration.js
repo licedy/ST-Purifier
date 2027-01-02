@@ -186,7 +186,7 @@ export function maybeCopyLegacySettings() {
     logger.info('[净化工坊] 已复制旧版设置到独立命名空间');
 }
 
-export function ensureSettingsShape() {
+export function ensureSettingsShape(options = {}) {
     const settings = extension_settings[extensionName];
     if (!settings) return;
     if (!settings.rules) settings.rules = [];
@@ -240,13 +240,16 @@ export function ensureSettingsShape() {
     }
     if (settings.showFloorBadge === undefined) settings.showFloorBadge = true;
     settings.showFloorBadge = settings.showFloorBadge !== false;
+    settings.deferStreamingDisplayCleanse = settings.deferStreamingDisplayCleanse === true;
     settings.flavorFullPresetSeeded = settings.flavorFullPresetSeeded === true;
     settings.purifierDefaultPackV2Applied = settings.purifierDefaultPackV2Applied === true;
     settings.showComposerAiRewriteButton = settings.showComposerAiRewriteButton === true;
     settings.shujukuAutoProgramRewriteEnabled = normalizeShujukuAutoProgramRewriteEnabled(settings.shujukuAutoProgramRewriteEnabled);
     normalizeZhVariantSettings(settings);
-    if (settings.zhVariantCompatEnabled === true && !restoreZhDictionaryPackageFromCache(settings)) {
-        settings.zhVariantCompatEnabled = false;
+    if (options.skipDictionaryRestore !== true) {
+        if (settings.zhVariantCompatEnabled === true && !restoreZhDictionaryPackageFromCache(settings)) {
+            settings.zhVariantCompatEnabled = false;
+        }
     }
     if (settings.protectPersonaDescription === undefined) settings.protectPersonaDescription = false;
     settings.guidedTourSeen = { main: true, deepClean: true };
@@ -321,7 +324,7 @@ function normalizePresetEntriesShape(settings) {
     });
 }
 
-export function migrateOldData() {
+export function migrateOldData(options = {}) {
     const settings = extension_settings[extensionName];
     if (settings && settings.bannedWords) {
         if (settings.bannedWords.length > 0) {
@@ -337,7 +340,7 @@ export function migrateOldData() {
     }
 
     if (settings) {
-        ensureSettingsShape();
+        ensureSettingsShape(options);
         normalizePresetEntriesShape(settings);
 
         if (settings.rules && settings.rules.length > 0) {
